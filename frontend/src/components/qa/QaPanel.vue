@@ -55,10 +55,10 @@ async function clearMark(id: number) {
 <template>
   <section data-testid="qa-panel" class="flex flex-col gap-4">
     <div v-if="data" class="flex flex-wrap items-baseline justify-between gap-2">
-      <h2 class="m-0 text-[17px] font-bold text-text-primary">Nightly QA <span class="ml-2 text-[13px] font-normal text-text-secondary">{{ schedule }}</span></h2>
-      <span class="text-[12px] text-text-muted">{{ data.refreshed_at ? `refreshed ${fmtAgo(data.refreshed_at, Date.now())}` : 'not refreshed yet' }}</span>
+      <h2 class="m-0 text-[15px] font-bold text-text-primary">Nightly QA <span class="ml-2 text-[12.5px] font-normal text-text-muted">{{ schedule }}</span></h2>
+      <span class="font-mono text-[10.5px] text-text-muted">{{ data.refreshed_at ? `refreshed ${fmtAgo(data.refreshed_at, Date.now())}` : 'not refreshed yet' }}</span>
     </div>
-    <h2 v-else class="m-0 text-[17px] font-bold text-text-primary">Nightly QA</h2>
+    <h2 v-else class="m-0 text-[15px] font-bold text-text-primary">Nightly QA</h2>
     <div v-if="error" data-testid="qa-load-error" role="alert" class="px-4 py-2 rounded-[10px] border border-border bg-warn-tint text-warn text-[13px]">Could not load QA data: {{ error }}.{{ data ? ' Showing the last data loaded.' : '' }}</div>
     <div
       v-for="w in data?.warnings ?? []"
@@ -83,17 +83,17 @@ async function clearMark(id: number) {
         <QaRunningBanner v-for="(r, i) in data.active" :key="`${r.url}|${i}`" :run="r" />
         <QaMajorsTable :majors="data.majors" @select="emit('update:major', $event)" />
         <section v-if="data.failures.length" class="flex flex-col gap-2">
-          <h3 class="m-0 text-[13px] font-bold uppercase tracking-[0.05em] text-text-muted">Failing now</h3>
+          <h3 class="m-0 text-[15px] font-bold text-text-primary">Failing now</h3>
           <QaFailingList :failures="data.failures" :signed-in="signedIn" @mark="openMark" @clear="clearMark" @open-project="emit('openBuilds', $event)" />
         </section>
         <section v-if="data.passing_marks.length" class="flex flex-col gap-2">
-          <h3 class="m-0 text-[13px] font-bold uppercase tracking-[0.05em] text-text-muted">Known, passing now</h3>
-          <div class="flex flex-col divide-y divide-border rounded-[14px] border border-border bg-bg-card">
-            <div v-for="m in data.passing_marks" :key="m.mark_id" data-testid="passing-mark" class="flex flex-wrap items-center gap-x-4 px-4 py-2.5 text-[13px]">
-              <a v-if="safeHref(m.ticket_url)" :href="safeHref(m.ticket_url)" target="_blank" rel="noopener noreferrer" class="font-semibold text-brand-purple">{{ m.ticket }}</a>
+          <h3 class="m-0 text-[15px] font-bold text-text-primary">Known, passing now</h3>
+          <div class="flex flex-col rounded-[12px] border border-border bg-bg-card overflow-hidden">
+            <div v-for="m in data.passing_marks" :key="m.mark_id" data-testid="passing-mark" class="flex flex-wrap items-center gap-x-4 border-t border-t-border first:border-t-0 border-l-4 border-l-ok px-4 py-2.5 text-[12.5px]">
+              <a v-if="safeHref(m.ticket_url)" :href="safeHref(m.ticket_url)" target="_blank" rel="noopener noreferrer" class="font-bold text-brand-purple no-underline">{{ m.ticket }}</a>
               <span v-else class="font-semibold text-text-primary">{{ m.ticket }}</span>
-              <span class="min-w-0 flex-1 text-text-primary">{{ m.title || m.build_title }}</span>
-              <span class="text-text-secondary">passing for {{ m.passing_runs }} {{ m.passing_runs === 1 ? 'run' : 'runs' }}</span>
+              <span class="min-w-0 flex-1 font-mono text-[13px] font-semibold text-text-primary [overflow-wrap:anywhere]">{{ m.title || m.build_title }}</span>
+              <span class="font-mono text-[10.5px] text-text-muted">passing for {{ m.passing_runs }} {{ m.passing_runs === 1 ? 'run' : 'runs' }}</span>
               <button v-if="signedIn" type="button" class="cursor-pointer rounded-[8px] border border-border bg-bg-card-2 px-2.5 py-1 text-[12px] text-text-primary" @click="clearMark(m.mark_id)">Clear</button>
             </div>
           </div>

@@ -11,7 +11,7 @@ const COLS = 'sm:grid-cols-[70px_90px_minmax(0,1.2fr)_100px_minmax(0,1fr)_minmax
 </script>
 
 <template>
-  <div class="rounded-[14px] border border-border bg-bg-card overflow-hidden">
+  <div class="rounded-[12px] border border-border bg-bg-card overflow-hidden">
     <div class="hidden sm:grid gap-3 items-center p-[9px_20px] bg-bg-card-2 border-b border-border text-[10.5px] font-bold uppercase tracking-[0.05em] text-text-muted" :class="COLS">
       <span>Major</span><span>Status</span><span>Failing</span><span>Last run</span><span>Run time</span><span>Last 5 runs</span>
     </div>
@@ -23,18 +23,18 @@ const COLS = 'sm:grid-cols-[70px_90px_minmax(0,1.2fr)_100px_minmax(0,1fr)_minmax
       :class="COLS"
       @click="$emit('select', m.major)"
     >
-      <button type="button" class="[background:none] border-none p-0 text-left cursor-pointer font-bold text-text-primary">PG {{ m.major }}</button>
-      <span><span data-testid="status-pill" class="rounded-full border px-2 py-[1px] text-[11px] font-semibold" :class="STATUS_PILL[m.status]">{{ m.status }}</span></span>
-      <span data-testid="failing" class="tabular-nums text-text-primary">
+      <button type="button" class="[background:none] border-none p-0 text-left cursor-pointer font-mono text-[13.5px] font-semibold text-text-primary">PG {{ m.major }}</button>
+      <span><span data-testid="status-pill" class="text-[10.5px] font-bold uppercase tracking-[0.04em] py-[3px] px-[9px] rounded-[6px]" :class="STATUS_PILL[m.status]">{{ m.status }}</span></span>
+      <span data-testid="failing" class="font-mono text-[12px] tabular-nums text-text-primary">
         <template v-if="m.status === 'none'">–</template>
         <template v-else-if="m.status === 'running'">{{ m.jobs_done }} / {{ m.jobs_total }} jobs</template>
         <template v-else>{{ m.failing }} / {{ m.total }}<span v-if="m.new > 0" class="text-fail"> ({{ m.new }} new)</span></template>
       </span>
-      <span class="text-text-secondary">
-        <a v-if="safeHref(m.last_run_url)" :href="safeHref(m.last_run_url)" target="_blank" rel="noopener noreferrer" class="text-brand-purple" @click.stop>{{ fmtDay(m.last_run_at) }}</a>
+      <span class="font-mono text-[12px] text-text-secondary">
+        <a v-if="safeHref(m.last_run_url)" :href="safeHref(m.last_run_url)" target="_blank" rel="noopener noreferrer" class="font-semibold text-brand-purple no-underline" @click.stop>{{ fmtDay(m.last_run_at) }}</a>
         <template v-else>{{ fmtDay(m.last_run_at) }}</template>
       </span>
-      <span class="tabular-nums text-text-secondary">
+      <span class="font-mono text-[12px] tabular-nums text-text-secondary">
         <span data-testid="runtime">{{ fmtDuration(m.runtime_s) }}</span>
         <span v-if="m.slow" class="ml-1 text-warn font-semibold">+{{ m.slow_pct }}% slow</span>
       </span>

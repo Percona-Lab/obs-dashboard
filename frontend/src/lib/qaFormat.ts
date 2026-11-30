@@ -31,12 +31,12 @@ export function fmtShort(iso: string | null): string {
 
 // Pill classes per major status and dot classes per run kind (theme colours only).
 export const STATUS_PILL: Record<string, string> = {
-  pass: 'border-ok text-ok',
-  known: 'border-warn text-warn',
-  fail: 'border-fail text-fail',
-  running: 'border-info text-info',
-  queued: 'border-info text-info',
-  none: 'border-border text-text-muted',
+  pass: 'bg-ok-tint text-ok',
+  known: 'bg-warn-tint text-warn',
+  fail: 'bg-fail-tint text-fail',
+  running: 'bg-info-tint text-info',
+  queued: 'bg-info-tint text-info',
+  none: 'bg-blocked-tint text-blocked',
 }
 
 export const KIND_DOT: Record<string, string> = {
