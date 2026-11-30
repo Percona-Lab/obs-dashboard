@@ -16,6 +16,11 @@ new variable or setting belongs under `### Added` or `### Changed`.
 
 ## [Unreleased]
 
+### Added
+
+- A QA tab shows the results of the PPG nightly QA (`obs-nightly-qa.yml`): per PostgreSQL major the status, failing builds, last run, run time and last five runs, the nightlies running or queued, and every current failure. A signed-in user can mark a failure as known with its ticket and clear the mark; known failures stay marked in the tab. It uses the release GitHub connection, which needs read access to Actions and Contents. The nightly workflow must write `qa-job.txt` into its `qa-report-*` artifacts for build links to point at the job.
+- Optional settings for the QA tab: `QA_JENKINS_URL`, `QA_JENKINS_USER` and `QA_JENKINS_TOKEN` (or the `qa:` section of `config.yaml`) add build durations and failed platforms from Jenkins; `QA_TICKET_URL` sets where known-failure tickets link. Without them the tab works and those details are missing.
+
 ## [0.2.18] - 2026-11-26
 
 ### Added
