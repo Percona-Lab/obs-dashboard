@@ -24,7 +24,7 @@ import { useUrlState, type MainTab } from './composables/useUrlState'
 import { usePresenceHeartbeat } from './composables/usePresenceHeartbeat'
 import { startUpgradeNotices, stopUpgradeNotices } from './composables/useUpgrades'
 import { useRelease } from './composables/useRelease'
-import { useQa } from './composables/useQa'
+import { useQa, qaTabFallback } from './composables/useQa'
 import { useAuth, loadAuth, consumeAuthError, guardSettingsTab, dismissNotice } from './composables/useAuth'
 
 // Main tab (Overview is the default landing view)
@@ -54,7 +54,8 @@ release.start(computed(() => mainTab.value === 'release' && signedIn.value))
 // The QA tab is public; it exists only when the backend feature is on. Poll only while it is open.
 const qa = useQa()
 const qaMajor = ref('')
-void qa.load().then(() => { if (!qa.enabled.value && !qa.error.value && mainTab.value === 'qa') mainTab.value = 'overview' })
+void qa.load()
+watch([qa.loaded, qa.enabled, mainTab], () => { mainTab.value = qaTabFallback(qa.loaded.value, qa.enabled.value, mainTab.value) as MainTab })
 qa.start(computed(() => mainTab.value === 'qa'))
 
 // Theme

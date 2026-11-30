@@ -13,20 +13,23 @@ import (
 // Input is everything Compute needs. Compute does no I/O and does not read
 // the clock.
 type Input struct {
-	Runs      []Run                // newest StartedAt first, finished and unfinished
-	Info      map[string]BuildInfo // by build URL
-	Marks     []store.QAKnownFailure
-	Schedule  map[string]string // "mon".."sun" -> major
-	Warnings  []string
-	Now       time.Time
-	TicketURL string // contains "{ticket}"
+	Runs     []Run                // newest StartedAt first, finished and unfinished
+	Info     map[string]BuildInfo // by build URL
+	Marks    []store.QAKnownFailure
+	Schedule map[string]string // "mon".."sun" -> major
+	Warnings []string
+	Now      time.Time
+	// RefreshedAt is the last successful refresh; nil before the first.
+	RefreshedAt *time.Time
+	TicketURL   string // contains "{ticket}"
 }
 
 // Dashboard is the JSON the QA tab shows.
 type Dashboard struct {
 	Enabled      bool                   `json:"enabled"`
 	GeneratedAt  time.Time              `json:"generated_at"`
-	Schedule     []ScheduleDay          `json:"schedule"` // mon..sun order, only days present
+	RefreshedAt  *time.Time             `json:"refreshed_at"` // last successful refresh, null before the first
+	Schedule     []ScheduleDay          `json:"schedule"`     // mon..sun order, only days present
 	Warnings     []string               `json:"warnings"`
 	Active       []ActiveRun            `json:"active"`
 	Majors       []MajorRow             `json:"majors"`
@@ -66,6 +69,8 @@ type MajorRow struct {
 	New         int        `json:"new"`
 	Total       int        `json:"total"`
 	NotRun      int        `json:"not_run"`
+	JobsDone    int        `json:"jobs_done"`  // while running: the active run's finished QA jobs
+	JobsTotal   int        `json:"jobs_total"` // while running: all of its QA jobs
 	LastRunAt   *time.Time `json:"last_run_at"`
 	LastRunURL  string     `json:"last_run_url"`
 	LatestNight *RunDot    `json:"latest_night"` // newest night when it ran no build
@@ -143,7 +148,6 @@ type PassingMark struct {
 	BuildTitle  string `json:"build_title"`
 	AllMajors   bool   `json:"all_majors"`
 	PassingRuns int    `json:"passing_runs"`
-	MarkedBy    string `json:"marked_by"`
 }
 
 var weekdays = []string{"mon", "tue", "wed", "thu", "fri", "sat", "sun"}
@@ -236,6 +240,7 @@ func Compute(in Input) Dashboard {
 	d := Dashboard{
 		Enabled:      true,
 		GeneratedAt:  in.Now,
+		RefreshedAt:  in.RefreshedAt,
 		Schedule:     []ScheduleDay{},
 		Warnings:     append([]string{}, in.Warnings...),
 		Active:       []ActiveRun{},
@@ -290,6 +295,13 @@ func Compute(in Input) Dashboard {
 		for _, b := range r.Builds {
 			if m := MajorOf(b.Params, b.Label); m != "" {
 				groups[m] = append(groups[m], b)
+			}
+		}
+		if r.Status != "completed" && len(r.Builds) == 0 && r.Event == "schedule" {
+			// a scheduled night that has just started: no report yet, so the
+			// schedule says its major
+			if m := in.Schedule[weekdays[(int(r.StartedAt.UTC().Weekday())+6)%7]]; set[m] {
+				groups[m] = []Build{}
 			}
 		}
 		for _, m := range majors {
@@ -453,9 +465,7 @@ func Compute(in Input) Dashboard {
 			row.Runs = append(row.Runs, dot(r, m))
 		}
 		if active != nil {
-			if _, jobs, _ := jobCounts(active.Run); jobs > 0 {
-				row.Total = jobs
-			}
+			row.JobsDone, row.JobsTotal, _ = jobCounts(active.Run)
 		}
 		d.Majors = append(d.Majors, row)
 
@@ -646,7 +656,7 @@ func passingMarks(in Input, majors []string, completedOf map[string][]majorRun, 
 		out = append(out, PassingMark{
 			MarkID: mark.ID, Ticket: mark.Ticket, TicketURL: ticketURL(mark.Ticket),
 			Title: title, BuildTitle: buildTitle, AllMajors: mark.AllMajors,
-			PassingRuns: minRuns, MarkedBy: mark.MarkedBy,
+			PassingRuns: minRuns,
 		})
 	}
 	return out

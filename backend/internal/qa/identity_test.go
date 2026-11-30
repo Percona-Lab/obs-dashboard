@@ -32,6 +32,11 @@ func TestIdentityMajorOf(t *testing.T) {
 		{"number value", map[string]any{"VERSION": 17.0}, "", "17"},
 		{"list value does not panic", map[string]any{"VERSION": []any{"18"}}, "", ""},
 		{"nil value", map[string]any{"VERSION": nil}, "", ""},
+		{"two-digit major 20", map[string]any{"VERSION": "20.1"}, "", "20"},
+		{"ppg prefix 20", map[string]any{"VERSION": "ppg-20.1"}, "", "20"},
+		{"staging project 20", map[string]any{"OBS_PROJECT": "x:ppg:staging:20"}, "", "20"},
+		{"label pg20", map[string]any{}, "pg20", "20"},
+		{"three digits are no major", map[string]any{"VERSION": "200.1"}, "", ""},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -54,6 +59,9 @@ func TestIdentityOldMajorOf(t *testing.T) {
 	}
 	if got := OldMajorOf(map[string]any{"OLD_SERVER_VERSION": []string{"x"}}); got != "" {
 		t.Errorf("list value: got %q", got)
+	}
+	if got := OldMajorOf(map[string]any{"OLD_SERVER_VERSION": "ppg-20.1"}); got != "20" {
+		t.Errorf("major 20: got %q", got)
 	}
 	if got := OldMajorOf(nil); got != "" {
 		t.Errorf("nil params: got %q", got)

@@ -112,6 +112,10 @@ func (s *Service) Dashboard() (Dashboard, error) {
 	unfinished := append([]Run(nil), s.unfinished...)
 	schedule := s.schedule
 	warnings := append([]string(nil), s.warnings...)
+	var refreshedAt *time.Time
+	if !s.lastOK.IsZero() {
+		refreshedAt = &s.lastOK
+	}
 	s.mu.Unlock()
 
 	stored, err := s.storedRuns()
@@ -139,7 +143,7 @@ func (s *Service) Dashboard() (Dashboard, error) {
 	}
 	return Compute(Input{
 		Runs: runs, Info: info, Marks: marks, Schedule: schedule, Warnings: warnings,
-		Now: s.now(), TicketURL: s.opts.TicketURL,
+		Now: s.now(), TicketURL: s.opts.TicketURL, RefreshedAt: refreshedAt,
 	}), nil
 }
 

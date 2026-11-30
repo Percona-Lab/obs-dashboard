@@ -595,3 +595,23 @@ func TestRefreshTransientErrorKeepsUnfinishedRun(t *testing.T) {
 		t.Fatalf("warnings = %v", d.Warnings)
 	}
 }
+
+func TestDashboardRefreshedAtIsTheLastSuccessfulRefresh(t *testing.T) {
+	gh := newFakeGH()
+	gh.addNight(1, 28, "FAILURE", "")
+	s, _ := newTestService(t, gh, nil)
+	if d := mustDashboard(t, s); d.RefreshedAt != nil {
+		t.Fatalf("before any refresh: %v", d.RefreshedAt)
+	}
+	mustRefresh(t, s)
+	if d := mustDashboard(t, s); d.RefreshedAt == nil || !d.RefreshedAt.Equal(collectNow) {
+		t.Fatalf("after a refresh: %v", d.RefreshedAt)
+	}
+	gh.errs["WorkflowRuns"] = errors.New("boom")
+	if err := s.Refresh(context.Background()); err == nil {
+		t.Fatal("no error")
+	}
+	if d := mustDashboard(t, s); d.RefreshedAt == nil || !d.RefreshedAt.Equal(collectNow) {
+		t.Fatalf("after a failed refresh: %v", d.RefreshedAt)
+	}
+}

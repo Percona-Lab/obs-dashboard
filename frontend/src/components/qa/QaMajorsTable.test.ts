@@ -54,4 +54,24 @@ describe('QaMajorsTable', () => {
     await dots[0].trigger('click')
     expect(w.emitted('select')).toBeUndefined()
   })
+
+  it('the row uses the same sm column template as the header', () => {
+    const w = mount(QaMajorsTable, { props: { majors: [row()] } })
+    const tpl = (el: Element) => el.className.split(/\s+/).filter((c) => c.startsWith('sm:grid-cols-['))
+    const head = tpl(w.get('div.hidden').element)
+    expect(head).toHaveLength(1)
+    expect(tpl(w.get('[data-testid="major-row-17"]').element)).toEqual(head)
+    expect(w.get('[data-testid="major-row-17"]').classes()).not.toContain('sm:grid-cols-none')
+  })
+
+  it('a running row shows jobs done / total and keeps the failing total out of it', () => {
+    const w = mount(QaMajorsTable, { props: { majors: [row({ status: 'running', failing: 2, total: 50, jobs_done: 31, jobs_total: 52 })] } })
+    const f = w.get('[data-testid="failing"]').text()
+    expect(f).toBe('31 / 52 jobs')
+  })
+
+  it('a queued or finished row still shows failing / total', () => {
+    const w = mount(QaMajorsTable, { props: { majors: [row({ status: 'fail', failing: 2, total: 50, jobs_done: 0, jobs_total: 0 })] } })
+    expect(w.get('[data-testid="failing"]').text()).toBe('2 / 50')
+  })
 })

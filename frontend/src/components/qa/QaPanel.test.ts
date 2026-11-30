@@ -25,15 +25,34 @@ describe('QaPanel', () => {
     expect(w.find('[data-testid="major-detail"]').exists()).toBe(false)
   })
 
+  it('dates the refresh from refreshed_at, not generated_at', () => {
+    setData(dashboard({ generated_at: new Date().toISOString(), refreshed_at: new Date(Date.now() - 25 * 60_000).toISOString() }))
+    expect(mount(QaPanel, { props: { major: '' } }).text()).toContain('refreshed 25 min ago')
+    setData(dashboard({ refreshed_at: null }))
+    expect(mount(QaPanel, { props: { major: '' } }).text()).toContain('not refreshed yet')
+  })
+
+  it('shows a load error, with the stale-data note only when there is data', () => {
+    setData(dashboard())
+    useQa().error.value = 'boom'
+    const w = mount(QaPanel, { props: { major: '' } })
+    expect(w.get('[data-testid="qa-load-error"]').text()).toBe('Could not load QA data: boom. Showing the last data loaded.')
+    useQa().data.value = null
+    const w2 = mount(QaPanel, { props: { major: '' } })
+    expect(w2.get('[data-testid="qa-load-error"]').text()).toBe('Could not load QA data: boom.')
+    useQa().error.value = ''
+    expect(mount(QaPanel, { props: { major: '' } }).find('[data-testid="qa-load-error"]').exists()).toBe(false)
+  })
+
   it('hides the passing-marks section when empty and shows it when not', () => {
     setData(dashboard())
     expect(mount(QaPanel, { props: { major: '' } }).text()).not.toContain('Known, passing now')
-    setData(dashboard({ passing_marks: [{ mark_id: 3, ticket: 'PG-9', ticket_url: 'https://jira.example/PG-9', title: '', build_title: 'flaky build', all_majors: false, passing_runs: 4, marked_by: 'ana' }] }))
+    setData(dashboard({ passing_marks: [{ mark_id: 3, ticket: 'PG-9', ticket_url: 'https://jira.example/PG-9', title: '', build_title: 'flaky build', all_majors: false, passing_runs: 4 }] }))
     const w = mount(QaPanel, { props: { major: '' } })
     expect(w.text()).toContain('Known, passing now')
     expect(w.text()).toContain('flaky build')
     expect(w.text()).toContain('passing for 4 runs')
-    expect(w.text()).toContain('ana')
+    expect(w.text()).not.toContain('marked by')
     expect(w.text()).not.toContain('Clear')
     useAuth().user.value = 'bob'
     return w.vm.$nextTick().then(() => expect(w.text()).toContain('Clear'))

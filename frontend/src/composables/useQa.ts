@@ -8,6 +8,8 @@ const BASE = '/api/qa'
 
 // Module-level singleton, like useRelease.
 const enabled = ref(false)
+// True once a load that was not superseded has settled with an answer (enabled or not).
+const loaded = ref(false)
 const data = ref<QaDashboard | null>(null)
 // '' on success; the message of the latest failed load otherwise (data keeps its last value).
 const error = ref('')
@@ -26,6 +28,7 @@ async function load(): Promise<void> {
     const body = (await res.json()) as Partial<QaDashboard>
     if (mine !== loadSeq) return
     error.value = ''
+    loaded.value = true
     if (body.enabled === true) {
       enabled.value = true
       data.value = body as QaDashboard
@@ -90,10 +93,16 @@ export function resetQaForTests(): void {
   stopPolling()
   loadSeq = 0
   enabled.value = false
+  loaded.value = false
   data.value = null
   error.value = ''
 }
 
 export function useQa() {
-  return { data, enabled, error, load, start, mark, clear }
+  return { data, enabled, loaded, error, load, start, mark, clear }
+}
+
+// The tab to show: the QA tab is left only after a settled answer says the feature is off.
+export function qaTabFallback(loaded: boolean, enabled: boolean, tab: string): string {
+  return loaded && !enabled && tab === 'qa' ? 'overview' : tab
 }

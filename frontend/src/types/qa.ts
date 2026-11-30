@@ -51,6 +51,8 @@ export interface QaMajorRow {
   new: number
   total: number
   not_run: number
+  jobs_done: number
+  jobs_total: number
   last_run_at: string | null
   last_run_url: string
   latest_night: QaRunDot | null
@@ -130,12 +132,12 @@ export interface QaPassingMark {
   build_title: string
   all_majors: boolean
   passing_runs: number
-  marked_by: string
 }
 
 export interface QaDashboard {
   enabled: boolean
   generated_at: string
+  refreshed_at: string | null
   schedule: QaScheduleDay[]
   warnings: string[]
   active: QaActiveRun[]

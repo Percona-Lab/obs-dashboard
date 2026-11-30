@@ -591,6 +591,8 @@ func TestLoadQARejectsBadURLs(t *testing.T) {
 		{"QA_JENKINS_URL", "jenkins.example.com", "qa.jenkins_url"},
 		{"QA_JENKINS_URL", "ftp://jenkins.example.com", "qa.jenkins_url"},
 		{"QA_JENKINS_URL", "https://", "qa.jenkins_url"},
+		{"QA_JENKINS_URL", "https://user:pass@jenkins.example.com/", "qa.jenkins_url"},
+		{"QA_JENKINS_URL", "https://user@jenkins.example.com/", "qa.jenkins_url"},
 		{"QA_TICKET_URL", "https://jira.example.com/browse/", "qa.ticket_url"},
 		{"QA_TICKET_URL", "javascript:alert({ticket})", "qa.ticket_url"},
 		{"QA_TICKET_URL", "ftp://jira/{ticket}", "qa.ticket_url"},
@@ -601,8 +603,12 @@ func TestLoadQARejectsBadURLs(t *testing.T) {
 			t.Setenv("QA_JENKINS_URL", "")
 			t.Setenv("QA_TICKET_URL", "")
 			t.Setenv(c.env, c.val)
-			if _, err := Load(); err == nil || !strings.Contains(err.Error(), c.want) {
+			_, err := Load()
+			if err == nil || !strings.Contains(err.Error(), c.want) {
 				t.Fatalf("err = %v, want mention of %s", err, c.want)
+			}
+			if strings.Contains(c.val, "user:pass@") && (strings.Contains(err.Error(), "user:pass") || strings.Contains(err.Error(), "jenkins.example.com")) {
+				t.Fatalf("error leaks the value: %v", err)
 			}
 		})
 	}

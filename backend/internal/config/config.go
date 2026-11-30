@@ -588,6 +588,9 @@ func loadQA(v *viper.Viper) (QAConfig, error) {
 	if c.JenkinsURL != "" && !httpURL(c.JenkinsURL) {
 		return QAConfig{}, errors.New("qa.jenkins_url must be an absolute http(s) URL")
 	}
+	if u, err := url.Parse(c.JenkinsURL); err == nil && u.User != nil {
+		return QAConfig{}, errors.New("qa.jenkins_url must not contain a user name or password; use qa.jenkins_user and qa.jenkins_token")
+	}
 	if !strings.Contains(c.TicketURL, "{ticket}") || !httpURL(c.TicketURL) {
 		return QAConfig{}, errors.New("qa.ticket_url must be an http(s) URL containing {ticket}")
 	}

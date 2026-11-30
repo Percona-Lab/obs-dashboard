@@ -27,6 +27,8 @@ export const row = (o: Partial<QaMajorRow> = {}): QaMajorRow => ({
   new: 0,
   total: 50,
   not_run: 0,
+  jobs_done: 0,
+  jobs_total: 0,
   last_run_at: '2026-11-26T02:00:00Z',
   last_run_url: 'https://github.com/o/r/actions/runs/1',
   latest_night: null,
@@ -83,7 +85,8 @@ export const detail = (o: Partial<QaMajorDetail> = {}): QaMajorDetail => ({
 
 export const dashboard = (o: Partial<QaDashboard> = {}): QaDashboard => ({
   enabled: true,
-  generated_at: new Date(Date.now() - 3 * 60_000).toISOString(),
+  generated_at: new Date().toISOString(),
+  refreshed_at: new Date(Date.now() - 3 * 60_000).toISOString(),
   schedule: [{ day: 'mon', major: '14' }, { day: 'sat', major: '19' }],
   warnings: [],
   active: [],

@@ -10,10 +10,10 @@ import (
 )
 
 var (
-	majorVersionRE    = regexp.MustCompile(`^(?:ppg-|psp-)?(1\d)(?:\.|$)`)
-	oldMajorVersionRE = regexp.MustCompile(`^(?:ppg-)?(1\d)(?:\.|$)`)
-	stagingProjectRE  = regexp.MustCompile(`:staging:(1\d)(?::|$)`)
-	labelMajorRE      = regexp.MustCompile(`pg-?(1\d)\b`)
+	majorVersionRE    = regexp.MustCompile(`^(?:ppg-|psp-)?(\d{2})(?:\.|$)`)
+	oldMajorVersionRE = regexp.MustCompile(`^(?:ppg-)?(\d{2})(?:\.|$)`)
+	stagingProjectRE  = regexp.MustCompile(`:staging:(\d{2})(?::|$)`)
+	labelMajorRE      = regexp.MustCompile(`pg-?(\d{2})\b`)
 	ppgProjectRE      = regexp.MustCompile(`(?:^|:)(ppg:.+)$`)
 	platformStageRE   = regexp.MustCompile(`^(?:debian|ubuntu|rocky|ol|rhel|oraclelinux|centos|alma)-[a-z0-9.]+(?:-arm)?$`)
 	listSplitRE       = regexp.MustCompile(`[\s,]+`)

@@ -1,11 +1,11 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { ref, nextTick } from 'vue'
-import { useQa, resetQaForTests } from './useQa'
+import { useQa, resetQaForTests, qaTabFallback } from './useQa'
 import { useAuth, resetAuthForTests } from './useAuth'
 import type { QaMarkRequest } from '../types/qa'
 
-const dash = { enabled: true, generated_at: '2026-11-30T00:00:00Z', schedule: [], warnings: [], active: [], majors: [], failures: [], details: {}, passing_marks: [] }
+const dash = { enabled: true, generated_at: '2026-11-30T00:00:00Z', refreshed_at: null, schedule: [], warnings: [], active: [], majors: [], failures: [], details: {}, passing_marks: [] }
 const json = (b: unknown, status = 200) => new Response(JSON.stringify(b), { status })
 const req: QaMarkRequest = {
   key: { pipeline: 'p', project: 'x', component: 'c', label: 'l', old_major: '' },
@@ -103,5 +103,39 @@ describe('useQa', () => {
     vi.stubGlobal('fetch', vi.fn(() => Promise.resolve(new Response('no', { status: 401 }))))
     await expect(useQa().mark(req)).rejects.toThrow()
     expect(auth.signedIn.value).toBe(false)
+  })
+
+  it('loaded is true after an enabled or disabled answer, not after a failure', async () => {
+    const qa = useQa()
+    vi.stubGlobal('fetch', vi.fn(() => Promise.resolve(new Response('boom', { status: 500 }))))
+    await qa.load()
+    expect(qa.loaded.value).toBe(false)
+    vi.stubGlobal('fetch', vi.fn(() => Promise.resolve(json({ enabled: false }))))
+    await qa.load()
+    expect(qa.loaded.value).toBe(true)
+    expect(qa.enabled.value).toBe(false)
+  })
+
+  it('a superseded first load does not hide the settled second one', async () => {
+    let first!: (r: Response) => void
+    const f = vi.fn()
+      .mockImplementationOnce(() => new Promise<Response>((r) => { first = r }))
+      .mockImplementationOnce(() => Promise.resolve(json(dash)))
+    vi.stubGlobal('fetch', f)
+    const qa = useQa()
+    const p1 = qa.load()
+    const p2 = qa.load()
+    await p2
+    first(json(dash))
+    await p1
+    expect(qa.loaded.value).toBe(true)
+    expect(qa.enabled.value).toBe(true)
+  })
+
+  it('qaTabFallback leaves qa only once a load settled with the feature off', () => {
+    expect(qaTabFallback(true, true, 'qa')).toBe('qa')
+    expect(qaTabFallback(true, false, 'qa')).toBe('overview')
+    expect(qaTabFallback(false, false, 'qa')).toBe('qa')
+    expect(qaTabFallback(true, false, 'builds')).toBe('builds')
   })
 })

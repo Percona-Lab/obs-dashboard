@@ -6,7 +6,8 @@ import type { QaMajorRow } from '../../types/qa'
 defineProps<{ majors: QaMajorRow[] }>()
 defineEmits<{ select: [major: string] }>()
 
-const COLS = 'grid-cols-[70px_90px_minmax(0,1.2fr)_100px_minmax(0,1fr)_minmax(0,1.2fr)]'
+// A literal class so Tailwind generates it; shared by the header and every row.
+const COLS = 'sm:grid-cols-[70px_90px_minmax(0,1.2fr)_100px_minmax(0,1fr)_minmax(0,1.2fr)]'
 </script>
 
 <template>
@@ -18,7 +19,7 @@ const COLS = 'grid-cols-[70px_90px_minmax(0,1.2fr)_100px_minmax(0,1fr)_minmax(0,
       v-for="m in majors"
       :key="m.major"
       :data-testid="`major-row-${m.major}`"
-      class="grid grid-cols-2 sm:grid-cols-none gap-3 items-center p-[10px_20px] border-b border-border last:border-b-0 cursor-pointer hover:bg-bg-card-2 text-[13px]"
+      class="grid grid-cols-2 gap-3 items-center p-[10px_20px] border-b border-border last:border-b-0 cursor-pointer hover:bg-bg-card-2 text-[13px]"
       :class="COLS"
       @click="$emit('select', m.major)"
     >
@@ -26,6 +27,7 @@ const COLS = 'grid-cols-[70px_90px_minmax(0,1.2fr)_100px_minmax(0,1fr)_minmax(0,
       <span><span data-testid="status-pill" class="rounded-full border px-2 py-[1px] text-[11px] font-semibold" :class="STATUS_PILL[m.status]">{{ m.status }}</span></span>
       <span data-testid="failing" class="tabular-nums text-text-primary">
         <template v-if="m.status === 'none'">–</template>
+        <template v-else-if="m.status === 'running'">{{ m.jobs_done }} / {{ m.jobs_total }} jobs</template>
         <template v-else>{{ m.failing }} / {{ m.total }}<span v-if="m.new > 0" class="text-fail"> ({{ m.new }} new)</span></template>
       </span>
       <span class="text-text-secondary">

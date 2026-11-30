@@ -14,7 +14,7 @@ import QaKnownDialog from './QaKnownDialog.vue'
 const props = defineProps<{ major: string }>()
 const emit = defineEmits<{ 'update:major': [major: string]; openBuilds: [project: string] }>()
 
-const { data, mark, clear } = useQa()
+const { data, error, mark, clear } = useQa()
 const { signedIn } = useAuth()
 
 const schedule = computed(() => {
@@ -56,9 +56,10 @@ async function clearMark(id: number) {
   <section data-testid="qa-panel" class="flex flex-col gap-4">
     <div v-if="data" class="flex flex-wrap items-baseline justify-between gap-2">
       <h2 class="m-0 text-[17px] font-bold text-text-primary">Nightly QA <span class="ml-2 text-[13px] font-normal text-text-secondary">{{ schedule }}</span></h2>
-      <span class="text-[12px] text-text-muted">refreshed {{ fmtAgo(data.generated_at, Date.now()) }}</span>
+      <span class="text-[12px] text-text-muted">{{ data.refreshed_at ? `refreshed ${fmtAgo(data.refreshed_at, Date.now())}` : 'not refreshed yet' }}</span>
     </div>
     <h2 v-else class="m-0 text-[17px] font-bold text-text-primary">Nightly QA</h2>
+    <div v-if="error" data-testid="qa-load-error" role="alert" class="px-4 py-2 rounded-[10px] border border-border bg-warn-tint text-warn text-[13px]">Could not load QA data: {{ error }}.{{ data ? ' Showing the last data loaded.' : '' }}</div>
     <div
       v-for="w in data?.warnings ?? []"
       :key="w"
@@ -93,7 +94,6 @@ async function clearMark(id: number) {
               <span v-else class="font-semibold text-text-primary">{{ m.ticket }}</span>
               <span class="min-w-0 flex-1 text-text-primary">{{ m.title || m.build_title }}</span>
               <span class="text-text-secondary">passing for {{ m.passing_runs }} {{ m.passing_runs === 1 ? 'run' : 'runs' }}</span>
-              <span class="text-text-muted">marked by {{ m.marked_by }}</span>
               <button v-if="signedIn" type="button" class="cursor-pointer rounded-[8px] border border-border bg-bg-card-2 px-2.5 py-1 text-[12px] text-text-primary" @click="clearMark(m.mark_id)">Clear</button>
             </div>
           </div>

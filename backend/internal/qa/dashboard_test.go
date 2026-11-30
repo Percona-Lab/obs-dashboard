@@ -210,8 +210,11 @@ func TestComputeRunningRunProgress(t *testing.T) {
 		t.Errorf("active = %+v", a)
 	}
 	r := rowOf(t, d, "15")
-	if r.Status != "running" || r.Total != 3 {
-		t.Errorf("row = %s total %d", r.Status, r.Total)
+	if r.Status != "running" || r.Total != 1 || r.JobsDone != 2 || r.JobsTotal != 3 {
+		t.Errorf("row = %s total %d jobs %d/%d", r.Status, r.Total, r.JobsDone, r.JobsTotal)
+	}
+	if det := d.Details["15"]; det.Total != 1 {
+		t.Errorf("detail total = %d, want last night's 1", det.Total)
 	}
 	if r.Runs[0].Kind != "running" {
 		t.Errorf("dots = %v", kinds(r.Runs))
@@ -616,7 +619,7 @@ func TestComputePassingMarks(t *testing.T) {
 		t.Fatalf("passing marks = %+v", d.PassingMarks)
 	}
 	// this major: the absent run is skipped; passes counted back to the failure
-	if p := got[1]; p.PassingRuns != 2 || p.Ticket != "PG-1" || p.AllMajors || p.MarkedBy != "ana" ||
+	if p := got[1]; p.PassingRuns != 2 || p.Ticket != "PG-1" || p.AllMajors ||
 		p.TicketURL != "https://perconadev.atlassian.net/browse/PG-1" || p.Title != "title PG-1" ||
 		p.BuildTitle != Title(tde18("", "")) {
 		t.Errorf("this-major = %+v", p)
@@ -724,7 +727,7 @@ func TestComputeEmptyInputHasNoNullSlices(t *testing.T) {
 				for k, e := range x {
 					if e == nil {
 						switch k {
-						case "last_run_at", "last_run_end_at", "latest_night", "runtime_s", "median_s", "slowest", "since":
+						case "refreshed_at", "last_run_at", "last_run_end_at", "latest_night", "runtime_s", "median_s", "slowest", "since":
 						default:
 							t.Errorf("null at %s.%s", path, k)
 						}
@@ -740,5 +743,46 @@ func TestComputeEmptyInputHasNoNullSlices(t *testing.T) {
 		var tree any
 		_ = json.Unmarshal(raw, &tree)
 		walk("$", tree)
+	}
+}
+
+func TestComputeRefreshedAtIsCopiedAndPassingMarksHideTheMarker(t *testing.T) {
+	at := day(9, 12)
+	b := cb("tde-parallel", "SUCCESS", "", map[string]any{"VERSION": "ppg-15.19"})
+	d := Compute(Input{Runs: []Run{crun(1, 3, b)}, Now: testNow, RefreshedAt: &at})
+	if d.RefreshedAt == nil || !d.RefreshedAt.Equal(at) {
+		t.Errorf("RefreshedAt = %v", d.RefreshedAt)
+	}
+	if d := Compute(Input{Now: testNow}); d.RefreshedAt != nil {
+		t.Errorf("RefreshedAt = %v, want nil", d.RefreshedAt)
+	}
+	j, err := json.Marshal(PassingMark{})
+	if err != nil || strings.Contains(string(j), "marked_by") {
+		t.Errorf("passing mark json = %s", j)
+	}
+}
+
+func TestComputeJustStartedScheduledNightBelongsToTheScheduleMajor(t *testing.T) {
+	sched := map[string]string{"tue": "17"} // 10 Nov 2026 is a Tuesday
+	for _, tc := range []struct{ status, row string }{{"queued", "queued"}, {"in_progress", "running"}} {
+		d := compute([]Run{unfinished(crun(5, 10), tc.status)}, nil, nil, sched)
+		if len(d.Active) != 1 || !reflect.DeepEqual(d.Active[0].Majors, []string{"17"}) {
+			t.Errorf("%s: active = %+v", tc.status, d.Active)
+		}
+		if r := rowOf(t, d, "17"); r.Status != tc.row {
+			t.Errorf("%s: row = %s", tc.status, r.Status)
+		}
+	}
+}
+
+func TestComputeJustStartedManualRunStaysUnattributed(t *testing.T) {
+	r := unfinished(crun(5, 10), "in_progress")
+	r.Event = "workflow_dispatch"
+	d := compute([]Run{r}, nil, nil, map[string]string{"tue": "17"})
+	if len(d.Active) != 1 || len(d.Active[0].Majors) != 0 {
+		t.Errorf("active = %+v", d.Active)
+	}
+	if r := rowOf(t, d, "17"); r.Status != "none" {
+		t.Errorf("row = %s", r.Status)
 	}
 }
