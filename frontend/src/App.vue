@@ -9,6 +9,7 @@ import OverviewPanel from './components/OverviewPanel.vue'
 import CvePanel from './components/cve/CvePanel.vue'
 import SettingsPanel from './components/SettingsPanel.vue'
 import ReleasePanel from './components/release/ReleasePanel.vue'
+import QaPanel from './components/qa/QaPanel.vue'
 import HostUpdateBanner from './components/HostUpdateBanner.vue'
 import type { Context } from './types/api'
 import type { WindowKey } from './types/overview'
@@ -23,6 +24,7 @@ import { useUrlState, type MainTab } from './composables/useUrlState'
 import { usePresenceHeartbeat } from './composables/usePresenceHeartbeat'
 import { startUpgradeNotices, stopUpgradeNotices } from './composables/useUpgrades'
 import { useRelease } from './composables/useRelease'
+import { useQa } from './composables/useQa'
 import { useAuth, loadAuth, consumeAuthError, guardSettingsTab, dismissNotice } from './composables/useAuth'
 
 // Main tab (Overview is the default landing view)
@@ -48,6 +50,12 @@ watch(signedIn, (on) => {
   void release.loadStatus().then((done) => { if (done && !release.enabled.value && mainTab.value === 'release') mainTab.value = 'overview' })
 }, { immediate: true })
 release.start(computed(() => mainTab.value === 'release' && signedIn.value))
+
+// The QA tab is public; it exists only when the backend feature is on. Poll only while it is open.
+const qa = useQa()
+const qaMajor = ref('')
+void qa.load().then(() => { if (!qa.enabled.value && !qa.error.value && mainTab.value === 'qa') mainTab.value = 'overview' })
+qa.start(computed(() => mainTab.value === 'qa'))
 
 // Theme
 // Default to the OS color scheme; a manual toggle is remembered in
@@ -205,6 +213,7 @@ useUrlState({
   overviewWindow,
   activeInstances,
   cveView,
+  qaMajor,
 })
 
 const filteredPackages = computed(() => filterByTags(activeTags.value, activeInstances.value))
@@ -263,7 +272,7 @@ watch(selectedContext, () => refresh())
 <template>
   <div class="min-h-screen bg-bg-app pt-6 px-4 sm:px-7 pb-[60px]">
     <div class="max-w-[1360px] mx-auto flex flex-col gap-4">
-      <AppHeader :theme="theme" :main-tab="mainTab" @toggle-theme="toggleTheme" @update:main-tab="mainTab = $event" />
+      <AppHeader :theme="theme" :main-tab="mainTab" :qa-enabled="qa.enabled.value" @toggle-theme="toggleTheme" @update:main-tab="mainTab = $event" />
       <div
         v-if="notice"
         role="status"
@@ -319,6 +328,7 @@ watch(selectedContext, () => refresh())
         @update:overview-window="overviewWindow = $event"
       />
       <CvePanel v-else-if="mainTab === 'cves'" :view="cveView" @update:view="cveView = $event" />
+      <QaPanel v-else-if="mainTab === 'qa'" />
       <ReleasePanel v-else-if="mainTab === 'release' && signedIn" @open-builds="mainTab = 'board'" />
       <SettingsPanel v-else-if="mainTab === 'settings' && signedIn" />
     </div>

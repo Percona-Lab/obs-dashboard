@@ -12,6 +12,7 @@ const { newCount } = useCveReport()
 defineProps<{
   theme: 'light' | 'dark'
   mainTab: MainTab
+  qaEnabled?: boolean
 }>()
 const emit = defineEmits<{
   'toggle-theme': []
@@ -63,6 +64,15 @@ async function onSignOut() {
       >
         CVEs
         <span v-if="newCount > 0" data-testid="cves-new-badge" class="ml-[6px] inline-block px-[6px] py-[1px] rounded-full bg-warn-tint text-warn text-[10.5px] font-bold leading-[1.4] align-middle">{{ newCount }} new</span>
+      </button>
+      <button
+        v-if="qaEnabled"
+        data-testid="qa-tab"
+        class="tab-pill"
+        :class="{ active: mainTab === 'qa' }"
+        @click="emit('update:main-tab', 'qa')"
+      >
+        QA
       </button>
       <button
         v-if="signedIn && releaseEnabled"
