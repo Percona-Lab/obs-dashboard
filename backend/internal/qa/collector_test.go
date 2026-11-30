@@ -571,3 +571,27 @@ func TestParseSchedule(t *testing.T) {
 		t.Fatal("no error for invalid YAML")
 	}
 }
+
+func TestRefreshTransientErrorKeepsUnfinishedRun(t *testing.T) {
+	gh := newFakeGH()
+	gh.runs = []release.Run{ghRun(20, "in_progress", "", "schedule", 29)}
+	gh.jobs[20] = []release.Job{qaJob(201, "OBS QA / a", "in_progress", "")}
+	s, _ := newTestService(t, gh, nil)
+	mustRefresh(t, s)
+	gh.errs["Jobs"] = errors.New("502")
+	mustRefresh(t, s)
+	d := mustDashboard(t, s)
+	if len(d.Active) != 1 || d.Active[0].Total != 1 {
+		t.Fatalf("active = %+v", d.Active)
+	}
+	if w := s.nextWait(); w != RefreshActive {
+		t.Fatalf("wait = %v", w)
+	}
+	warned := false
+	for _, w := range d.Warnings {
+		warned = warned || strings.Contains(w, "20")
+	}
+	if !warned {
+		t.Fatalf("warnings = %v", d.Warnings)
+	}
+}

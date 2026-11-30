@@ -198,6 +198,10 @@ func (s *Service) refresh(ctx context.Context) error {
 
 	s.mu.Lock()
 	schedule := s.schedule
+	previous := map[int64]Run{}
+	for _, r := range s.unfinished {
+		previous[r.ID] = r
+	}
 	s.mu.Unlock()
 	if data, err := s.opts.GitHub.File(ctx, SchedulePath, ScheduleRef); err != nil {
 		warnings = append(warnings, fmt.Sprintf("Could not read %s from GitHub (%s): %v. Using the last copy read.", SchedulePath, ScheduleRef, err))
@@ -235,7 +239,12 @@ func (s *Service) refresh(ctx context.Context) error {
 				return ctx.Err()
 			}
 			warnings = append(warnings, fmt.Sprintf("Run %d skipped: %v.", lr.ID, err))
-			// A stored run keeps showing from the database meanwhile.
+			// A stored run keeps showing from the database meanwhile; an
+			// unfinished one keeps its last copy, so a failed call does not
+			// make its banner vanish.
+			if old, ok := previous[lr.ID]; ok && lr.Status != "completed" {
+				unfinished = append(unfinished, old)
+			}
 			continue
 		}
 		if run.Status != "completed" {
