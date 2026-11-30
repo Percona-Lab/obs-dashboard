@@ -114,7 +114,8 @@ func (s *Service) Dashboard() (Dashboard, error) {
 	warnings := append([]string(nil), s.warnings...)
 	var refreshedAt *time.Time
 	if !s.lastOK.IsZero() {
-		refreshedAt = &s.lastOK
+		t := s.lastOK
+		refreshedAt = &t
 	}
 	s.mu.Unlock()
 

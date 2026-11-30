@@ -615,3 +615,31 @@ func TestDashboardRefreshedAtIsTheLastSuccessfulRefresh(t *testing.T) {
 		t.Fatalf("after a failed refresh: %v", d.RefreshedAt)
 	}
 }
+
+func TestDashboardRefreshedAtDoesNotRaceWithRefresh(t *testing.T) {
+	gh := newFakeGH()
+	gh.addNight(1, 28, "FAILURE", "")
+	s, _ := newTestService(t, gh, nil)
+	mustRefresh(t, s)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		for i := 0; i < 50; i++ {
+			_ = s.Refresh(context.Background())
+		}
+	}()
+	for {
+		select {
+		case <-done:
+			return
+		default:
+		}
+		d, err := s.Dashboard()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := json.Marshal(d); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
