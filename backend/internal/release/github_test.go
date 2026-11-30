@@ -639,3 +639,100 @@ func TestClientInvalidatesOn401(t *testing.T) {
 		t.Fatalf("hits=%d invalidated=%v", hits, src.invalidated)
 	}
 }
+
+func TestClientWorkflowRunsTimes(t *testing.T) {
+	c := newGHClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprint(w, `{"workflow_runs":[
+{"id":1,"created_at":"2026-01-02T03:00:00Z","run_started_at":"2026-01-02T03:01:00Z","updated_at":"2026-01-02T04:00:00Z"},
+{"id":2,"created_at":"2026-01-03T03:00:00Z","updated_at":"2026-01-03T04:00:00Z"}]}`)
+	}))
+	runs, err := c.WorkflowRuns(context.Background(), "w.yml", 10)
+	if err != nil || len(runs) != 2 {
+		t.Fatalf("%v %+v", err, runs)
+	}
+	if !runs[0].StartedAt.Equal(time.Date(2026, 1, 2, 3, 1, 0, 0, time.UTC)) || !runs[0].UpdatedAt.Equal(time.Date(2026, 1, 2, 4, 0, 0, 0, time.UTC)) {
+		t.Fatalf("run 0 %+v", runs[0])
+	}
+	if !runs[1].StartedAt.Equal(runs[1].CreatedAt) || runs[1].StartedAt.IsZero() {
+		t.Fatalf("run 1 %+v", runs[1])
+	}
+}
+
+func TestClientArtifacts(t *testing.T) {
+	var srvURL string
+	c := newGHClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var parts []string
+		n, base := 100, 0
+		if r.URL.Query().Get("page") == "2" {
+			n, base = 20, 100
+		} else {
+			w.Header().Set("Link", fmt.Sprintf(`<%s%s?per_page=100&page=2>; rel="next"`, srvURL, r.URL.Path))
+		}
+		for i := 0; i < n; i++ {
+			parts = append(parts, fmt.Sprintf(`{"id":%d,"name":"a%d","expired":%t,"created_at":"2026-01-02T03:04:05Z"}`, base+i+1, base+i, i == 0))
+		}
+		fmt.Fprintf(w, `{"artifacts":[%s]}`, strings.Join(parts, ","))
+	}))
+	srvURL = c.APIBase
+	got, err := c.Artifacts(context.Background(), 7)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 120 || got[0].ID != 1 || got[0].Name != "a0" || !got[0].Expired || got[1].Expired || got[119].ID != 120 || got[0].CreatedAt.IsZero() {
+		t.Fatalf("got %d %+v", len(got), got[0])
+	}
+}
+
+func TestClientArtifactFiles(t *testing.T) {
+	var buf bytes.Buffer
+	zw := zip.NewWriter(&buf)
+	for name, body := range map[string]string{"qa-report.json": `{"a":1}`, "dir/qa-job.txt": "job"} {
+		f, _ := zw.Create(name)
+		_, _ = f.Write([]byte(body))
+	}
+	_ = zw.Close()
+	mux := http.NewServeMux()
+	mux.HandleFunc("/repos/percona/obs-packaging/actions/artifacts/5/zip", func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write(buf.Bytes())
+	})
+	c := newGHClient(t, mux)
+	got, err := c.ArtifactFiles(context.Background(), 5)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 2 || string(got["qa-report.json"]) != `{"a":1}` || string(got["qa-job.txt"]) != "job" {
+		t.Fatalf("got %v", got)
+	}
+	if _, err := c.ArtifactFiles(context.Background(), 6); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("want ErrNotFound, got %v", err)
+	}
+}
+
+func TestClientRunAttempt(t *testing.T) {
+	c := newGHClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/repos/percona/obs-packaging/actions/runs/7/attempts/1" {
+			t.Errorf("path %s", r.URL.Path)
+		}
+		fmt.Fprint(w, `{"id":7,"run_attempt":1,"created_at":"2026-01-02T03:00:00Z","run_started_at":"2026-01-02T03:01:00Z","updated_at":"2026-01-02T04:00:00Z"}`)
+	}))
+	r, err := c.RunAttempt(context.Background(), 7, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r.ID != 7 || r.Attempt != 1 || !r.StartedAt.Equal(time.Date(2026, 1, 2, 3, 1, 0, 0, time.UTC)) || !r.UpdatedAt.Equal(time.Date(2026, 1, 2, 4, 0, 0, 0, time.UTC)) {
+		t.Fatalf("run %+v", r)
+	}
+}
+
+func TestClientAttemptJobs(t *testing.T) {
+	c := newGHClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/repos/percona/obs-packaging/actions/runs/7/attempts/2/jobs" {
+			t.Errorf("path %s", r.URL.Path)
+		}
+		fmt.Fprint(w, `{"jobs":[{"id":1,"name":"OBS QA / x","status":"completed","conclusion":"success"}]}`)
+	}))
+	jobs, err := c.AttemptJobs(context.Background(), 7, 2)
+	if err != nil || len(jobs) != 1 || jobs[0].Name != "OBS QA / x" {
+		t.Fatalf("%v %+v", err, jobs)
+	}
+}

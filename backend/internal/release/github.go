@@ -62,6 +62,8 @@ type Run struct {
 	Name, WorkflowFile, Event, HeadSHA, Status, Conclusion, HTMLURL string
 	Actor                                                           string // login of whoever caused the run
 	CreatedAt                                                       time.Time
+	StartedAt                                                       time.Time // run_started_at, else created_at
+	UpdatedAt                                                       time.Time
 }
 
 type Job struct {
@@ -701,6 +703,8 @@ type ghRun struct {
 	Conclusion   string    `json:"conclusion"`
 	HTMLURL      string    `json:"html_url"`
 	CreatedAt    time.Time `json:"created_at"`
+	StartedAt    time.Time `json:"run_started_at"`
+	UpdatedAt    time.Time `json:"updated_at"`
 	RunAttempt   int       `json:"run_attempt"`
 	Actor        struct {
 		Login string `json:"login"`
@@ -712,7 +716,12 @@ func (g ghRun) run() Run {
 	if name == "" {
 		name = g.Name
 	}
+	started := g.StartedAt
+	if started.IsZero() {
+		started = g.CreatedAt
+	}
 	return Run{
+		StartedAt: started, UpdatedAt: g.UpdatedAt,
 		ID: g.ID, Attempt: g.RunAttempt, Name: name, WorkflowFile: path.Base(g.Path), Event: g.Event, HeadSHA: g.HeadSHA,
 		Status: g.Status, Conclusion: g.Conclusion, HTMLURL: g.HTMLURL, Actor: g.Actor.Login, CreatedAt: g.CreatedAt,
 	}
@@ -743,6 +752,24 @@ func (c *Client) RunsForSHA(ctx context.Context, sha string) ([]Run, error) {
 }
 
 func (c *Client) Jobs(ctx context.Context, runID int64) ([]Job, error) {
+	return c.jobsAt(ctx, "actions/runs/"+strconv.FormatInt(runID, 10)+"/jobs?per_page=100")
+}
+
+// AttemptJobs lists the jobs of one attempt of a run.
+func (c *Client) AttemptJobs(ctx context.Context, runID int64, attempt int) ([]Job, error) {
+	return c.jobsAt(ctx, "actions/runs/"+strconv.FormatInt(runID, 10)+"/attempts/"+strconv.Itoa(attempt)+"/jobs?per_page=100")
+}
+
+// RunAttempt reads one attempt of a run.
+func (c *Client) RunAttempt(ctx context.Context, runID int64, attempt int) (Run, error) {
+	var g ghRun
+	if err := c.getJSON(ctx, c.repoPath("actions/runs/"+strconv.FormatInt(runID, 10)+"/attempts/"+strconv.Itoa(attempt)), &g); err != nil {
+		return Run{}, err
+	}
+	return g.run(), nil
+}
+
+func (c *Client) jobsAt(ctx context.Context, listPath string) ([]Job, error) {
 	type j struct {
 		ID          int64      `json:"id"`
 		Name        string     `json:"name"`
@@ -752,7 +779,7 @@ func (c *Client) Jobs(ctx context.Context, runID int64) ([]Job, error) {
 		StartedAt   *time.Time `json:"started_at"`
 		CompletedAt *time.Time `json:"completed_at"`
 	}
-	raw, err := collect(ctx, c, c.repoPath("actions/runs/"+strconv.FormatInt(runID, 10)+"/jobs?per_page=100"), 1000, decodeWrapped[j]("jobs"))
+	raw, err := collect(ctx, c, c.repoPath(listPath), 1000, decodeWrapped[j]("jobs"))
 	if err != nil {
 		return nil, err
 	}
@@ -802,36 +829,100 @@ func (c *Client) Artifact(ctx context.Context, runID int64, name string) ([]byte
 	if id == 0 {
 		return nil, &APIError{Method: http.MethodGet, Path: c.repoPath("actions/runs/" + strconv.FormatInt(runID, 10) + "/artifacts"), Status: http.StatusNotFound, kind: ErrNotFound}
 	}
-	_, data, err := c.do(ctx, http.MethodGet, c.repoPath("actions/artifacts/"+strconv.FormatInt(id, 10)+"/zip"), nil, false)
+	files, order, err := c.artifactZip(ctx, id)
 	if err != nil {
 		return nil, err
 	}
+	return files[order[0]], nil
+}
+
+// ArtifactInfo describes one artifact of a run.
+type ArtifactInfo struct {
+	ID        int64
+	Name      string
+	Expired   bool
+	CreatedAt time.Time
+}
+
+// Artifacts lists every artifact of a run.
+func (c *Client) Artifacts(ctx context.Context, runID int64) ([]ArtifactInfo, error) {
+	type a struct {
+		ID        int64     `json:"id"`
+		Name      string    `json:"name"`
+		Expired   bool      `json:"expired"`
+		CreatedAt time.Time `json:"created_at"`
+	}
+	raw, err := collect(ctx, c, c.repoPath("actions/runs/"+strconv.FormatInt(runID, 10)+"/artifacts?per_page=100"), 5000, decodeWrapped[a]("artifacts"))
+	if err != nil {
+		return nil, err
+	}
+	out := make([]ArtifactInfo, 0, len(raw))
+	for _, x := range raw {
+		out = append(out, ArtifactInfo{ID: x.ID, Name: x.Name, Expired: x.Expired, CreatedAt: x.CreatedAt})
+	}
+	return out, nil
+}
+
+// ArtifactFiles returns every file of an artifact, keyed by base name.
+func (c *Client) ArtifactFiles(ctx context.Context, artifactID int64) (map[string][]byte, error) {
+	files, _, err := c.artifactZip(ctx, artifactID)
+	return files, err
+}
+
+func (c *Client) artifactZip(ctx context.Context, artifactID int64) (map[string][]byte, []string, error) {
+	_, data, err := c.do(ctx, http.MethodGet, c.repoPath("actions/artifacts/"+strconv.FormatInt(artifactID, 10)+"/zip"), nil, false)
+	if err != nil {
+		return nil, nil, err
+	}
+	return unzipFiles(data)
+}
+
+// unzipFiles reads every file of a zip, keyed by base name, plus the base
+// names in archive order.
+func unzipFiles(data []byte) (map[string][]byte, []string, error) {
 	if len(data) > maxArtifactZip {
-		return nil, errors.New("github artifact: archive too large")
+		return nil, nil, errors.New("github artifact: archive too large")
 	}
 	zr, err := zip.NewReader(bytes.NewReader(data), int64(len(data)))
 	if err != nil {
-		return nil, errors.New("github artifact: not a zip archive")
+		return nil, nil, errors.New("github artifact: not a zip archive")
 	}
+	files := map[string][]byte{}
+	var order []string
 	for _, f := range zr.File {
 		if f.FileInfo().IsDir() {
 			continue
 		}
-		rc, err := f.Open()
+		b, err := readZipFile(f)
 		if err != nil {
-			return nil, errors.New("github artifact: cannot open file")
+			return nil, nil, err
 		}
-		defer rc.Close()
-		b, err := io.ReadAll(io.LimitReader(rc, maxArtifactFile+1))
-		if err != nil {
-			return nil, errors.New("github artifact: cannot read file")
+		name := path.Base(f.Name)
+		if _, dup := files[name]; !dup {
+			order = append(order, name)
 		}
-		if len(b) > maxArtifactFile {
-			return nil, errors.New("github artifact: file too large")
-		}
-		return b, nil
+		files[name] = b
 	}
-	return nil, errors.New("github artifact: archive is empty")
+	if len(order) == 0 {
+		return nil, nil, errors.New("github artifact: archive is empty")
+	}
+	return files, order, nil
+}
+
+func readZipFile(f *zip.File) ([]byte, error) {
+	rc, err := f.Open()
+	if err != nil {
+		return nil, errors.New("github artifact: cannot open file")
+	}
+	defer rc.Close()
+	b, err := io.ReadAll(io.LimitReader(rc, maxArtifactFile+1))
+	if err != nil {
+		return nil, errors.New("github artifact: cannot read file")
+	}
+	if len(b) > maxArtifactFile {
+		return nil, errors.New("github artifact: file too large")
+	}
+	return b, nil
 }
 
 // ---- releases, tags, commits ----
