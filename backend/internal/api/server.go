@@ -45,7 +45,7 @@ type CveRescanner interface {
 
 // NewRouter creates the chi router with all API routes registered. authSvc
 // gates state-changing routes; reads stay public.
-func NewRouter(db *sql.DB, h *hub.Hub, fleet *obs.Fleet, ws Statter, telemetryEnabled *atomic.Bool, telemetryInterval time.Duration, gate PresenceGate, authSvc *auth.Service, upg *upgrade.Manager, rescan CveRescanner, rel ReleaseService, ghc GitHubChecker, logs LogSource) http.Handler {
+func NewRouter(db *sql.DB, h *hub.Hub, fleet *obs.Fleet, ws Statter, telemetryEnabled *atomic.Bool, telemetryInterval time.Duration, gate PresenceGate, authSvc *auth.Service, upg *upgrade.Manager, rescan CveRescanner, rel ReleaseService, qaSvc QAService, ghc GitHubChecker, logs LogSource) http.Handler {
 	r := chi.NewRouter()
 	r.Use(stripCallbackQuery)
 	r.Use(middleware.Logger)
@@ -100,6 +100,7 @@ func NewRouter(db *sql.DB, h *hub.Hub, fleet *obs.Fleet, ws Statter, telemetryEn
 	r.Get("/api/cve/scans", cveScansHandler(db))
 	r.Get("/api/cve/findings", cveFindingsHandler(db))
 	r.Get("/api/cve/report", cveReportHandler(db, cveReport))
+	r.Get("/api/qa", qaDashboardHandler(qaSvc))
 
 	// State-changing actions: signed-in, allowlisted users only.
 	r.Group(func(r chi.Router) {
@@ -108,6 +109,9 @@ func NewRouter(db *sql.DB, h *hub.Hub, fleet *obs.Fleet, ws Statter, telemetryEn
 		r.Post("/api/telemetry", telemetrySetHandler(telemetryEnabled))
 		if rescan != nil {
 			r.Post("/api/cve/rescan", cveRescanHandler(rescan))
+		}
+		if qaSvc != nil {
+			mountQAWrites(r, qaSvc)
 		}
 	})
 

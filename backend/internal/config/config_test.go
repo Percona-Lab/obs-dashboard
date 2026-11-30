@@ -554,3 +554,56 @@ func TestReleaseRepoValidation(t *testing.T) {
 		t.Fatalf("expected release.github_repo error, got %v", err)
 	}
 }
+
+func TestLoadQADefaults(t *testing.T) {
+	t.Setenv("OBS_USERNAME", "u")
+	t.Setenv("QA_JENKINS_URL", "")
+	t.Setenv("QA_JENKINS_USER", "")
+	t.Setenv("QA_JENKINS_TOKEN", "")
+	cfg, err := Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.QA.TicketURL != "https://perconadev.atlassian.net/browse/{ticket}" {
+		t.Errorf("TicketURL = %q", cfg.QA.TicketURL)
+	}
+	if cfg.QA.JenkinsURL != "" || cfg.QA.JenkinsUser != "" || cfg.QA.JenkinsToken != "" {
+		t.Errorf("Jenkins must be empty by default: url=%q user=%q", cfg.QA.JenkinsURL, cfg.QA.JenkinsUser)
+	}
+}
+
+func TestLoadQAFromEnv(t *testing.T) {
+	t.Setenv("OBS_USERNAME", "u")
+	t.Setenv("QA_JENKINS_URL", " https://jenkins.example.com/ ")
+	t.Setenv("QA_JENKINS_USER", "bot")
+	t.Setenv("QA_JENKINS_TOKEN", "secret")
+	cfg, err := Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.QA.JenkinsURL != "https://jenkins.example.com/" || cfg.QA.JenkinsUser != "bot" || cfg.QA.JenkinsToken != "secret" {
+		t.Errorf("url=%q user=%q token set=%v", cfg.QA.JenkinsURL, cfg.QA.JenkinsUser, cfg.QA.JenkinsToken != "")
+	}
+}
+
+func TestLoadQARejectsBadURLs(t *testing.T) {
+	cases := []struct{ env, val, want string }{
+		{"QA_JENKINS_URL", "jenkins.example.com", "qa.jenkins_url"},
+		{"QA_JENKINS_URL", "ftp://jenkins.example.com", "qa.jenkins_url"},
+		{"QA_JENKINS_URL", "https://", "qa.jenkins_url"},
+		{"QA_TICKET_URL", "https://jira.example.com/browse/", "qa.ticket_url"},
+		{"QA_TICKET_URL", "javascript:alert({ticket})", "qa.ticket_url"},
+		{"QA_TICKET_URL", "ftp://jira/{ticket}", "qa.ticket_url"},
+	}
+	for _, c := range cases {
+		t.Run(c.env+"="+c.val, func(t *testing.T) {
+			t.Setenv("OBS_USERNAME", "u")
+			t.Setenv("QA_JENKINS_URL", "")
+			t.Setenv("QA_TICKET_URL", "")
+			t.Setenv(c.env, c.val)
+			if _, err := Load(); err == nil || !strings.Contains(err.Error(), c.want) {
+				t.Fatalf("err = %v, want mention of %s", err, c.want)
+			}
+		})
+	}
+}

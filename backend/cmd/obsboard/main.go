@@ -25,6 +25,7 @@ import (
 	"github.com/percona/obs-dashboard/internal/mq"
 	"github.com/percona/obs-dashboard/internal/obs"
 	"github.com/percona/obs-dashboard/internal/presence"
+	"github.com/percona/obs-dashboard/internal/qa"
 	"github.com/percona/obs-dashboard/internal/release"
 	"github.com/percona/obs-dashboard/internal/store"
 	"github.com/percona/obs-dashboard/internal/telemetry"
@@ -228,7 +229,21 @@ func run() error {
 		}
 	}
 
-	router := api.NewRouter(db, h, fleet, ws, telemetryEnabled, cfg.Telemetry.Interval, gate, authSvc, upg, scanner, rel, conn, logs)
+	// qaSvc stays a nil interface when the feature is off, like rel.
+	var qaSvc api.QAService
+	if conn.Mode() != release.ModeOff {
+		svc := qa.NewService(qa.Options{
+			GitHub:    &release.Client{Repo: cfg.Release.GitHubRepo, Tokens: conn.TokenSource()},
+			Jenkins:   &qa.Jenkins{BaseURL: cfg.QA.JenkinsURL, User: cfg.QA.JenkinsUser, Token: cfg.QA.JenkinsToken},
+			DB:        db,
+			TicketURL: cfg.QA.TicketURL,
+		})
+		go svc.Run(ctx)
+		qaSvc = svc
+		slog.Info("qa: enabled", "jenkins", cfg.QA.JenkinsURL != "")
+	}
+
+	router := api.NewRouter(db, h, fleet, ws, telemetryEnabled, cfg.Telemetry.Interval, gate, authSvc, upg, scanner, rel, qaSvc, conn, logs)
 
 	go fleet.RunHealthWatch(ctx, 15*time.Second, func(slug string, health obs.Health) {
 		h.Notify(hub.InstanceHealth(map[string]any{"slug": slug, "health": health}))
