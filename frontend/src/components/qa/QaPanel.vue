@@ -101,6 +101,6 @@ async function clearMark(id: number) {
       </template>
     </template>
 
-    <QaKnownDialog v-if="target" :failure="target" :error="markError" @submit="submitMark" @cancel="target = null" />
+    <QaKnownDialog v-if="target" :failure="target" :error="markError" @submit="submitMark" @cancel="target = null; markError = ''" />
   </section>
 </template>

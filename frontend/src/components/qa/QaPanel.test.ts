@@ -93,4 +93,18 @@ describe('QaPanel', () => {
     expect(w.find('form').exists()).toBe(true)
     expect(w.get('[role="alert"]').text()).not.toBe('')
   })
+
+  it('drops the dialog error from the page when the dialog is cancelled', async () => {
+    setData(dashboard())
+    useAuth().user.value = 'bob'
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: false, status: 400, text: async () => 'bad ticket', json: async () => ({ error: 'bad ticket' }), headers: new Headers() }))
+    const w = mount(QaPanel, { props: { major: '' } })
+    await w.get('[data-testid="mark-known"]').trigger('click')
+    await w.get('[data-testid="ticket-input"]').setValue('PG-1')
+    await w.get('form').trigger('submit')
+    await flushPromises()
+    await w.get('[data-testid="cancel"]').trigger('click')
+    expect(w.find('form').exists()).toBe(false)
+    expect(w.find('[role="alert"]').exists()).toBe(false)
+  })
 })
