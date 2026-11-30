@@ -15,7 +15,7 @@ const label = computed(() => `Run times: ${props.runtimes.map((r) => `${dateLabe
 <template>
   <div data-testid="runtime-chart" role="img" :aria-label="label" class="flex flex-col gap-1.5">
     <div class="relative h-[224px]">
-      <div v-if="median" data-testid="median-line" aria-hidden="true" class="absolute inset-x-0 border-t border-dashed border-text-muted" :style="{ bottom: `${px(median)}px` }" />
+      <div v-if="median" data-testid="median-line" aria-hidden="true" class="absolute inset-x-0 border-t-2 border-dashed border-text-muted" :style="{ bottom: `${px(median)}px` }" />
       <div class="flex h-full items-end">
         <div v-for="(r, i) in runtimes" :key="i" class="flex flex-1 flex-col items-center justify-end gap-1">
           <span class="font-mono text-[11px] font-semibold tabular-nums text-text-primary">{{ fmtDuration(r.seconds) }}</span>

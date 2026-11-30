@@ -30,7 +30,7 @@ const runWindow = computed(() => `${hhmm(props.detail.last_run_at)} → ${hhmm(p
 
 const CARD = 'flex flex-col gap-1 rounded-[12px] border border-border bg-bg-card px-4 py-3'
 const LABEL = 'text-[10px] font-bold uppercase tracking-[0.05em] text-text-muted'
-const BIG = 'font-mono text-[26px] font-extrabold leading-none tabular-nums text-text-primary'
+const BIG = 'font-mono text-[26px] font-extrabold leading-none tabular-nums'
 const NOTE = 'text-[12.5px] text-text-muted'
 </script>
 
@@ -55,7 +55,7 @@ const NOTE = 'text-[12.5px] text-text-muted'
       </div>
       <div data-testid="card-runtime" :class="CARD">
         <span :class="LABEL">Run time</span>
-        <span :class="BIG">{{ fmtDuration(detail.runtime_s) }}</span>
+        <span :class="[BIG, 'text-text-primary']">{{ fmtDuration(detail.runtime_s) }}</span>
         <span v-if="detail.slow" class="text-[12.5px] font-semibold text-warn">+{{ detail.slow_pct }}% vs median {{ fmtDuration(detail.median_s) }}</span>
         <span v-else :class="NOTE">median {{ fmtDuration(detail.median_s) }}</span>
       </div>
