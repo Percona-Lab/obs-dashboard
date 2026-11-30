@@ -33,27 +33,55 @@ describe('QaFailingList', () => {
   it('links the ticket for a known failure', () => {
     const w = mount_([known], false)
     const a = w.get('[data-testid="ticket"]')
-    expect(a.text()).toBe('PG-2886')
+    expect(a.text()).toBe('KNOWN · PG-2886 ↗')
     expect(a.attributes('href')).toBe('https://jira.example/browse/PG-2886')
     expect(a.attributes('rel')).toBe('noopener noreferrer')
   })
 
-  it('describes the platforms per platform_state', () => {
-    const text = (f: ReturnType<typeof failure>) => mount_([f], false).get('[data-testid="platforms"]').text()
-    expect(text(failure({ failed_platforms: ['debian-12', 'rocky-9'], platform_count: 8 }))).toBe('2 of 8 platforms: debian-12, rocky-9')
-    expect(text(failure({ platform_state: 'outside', failed_platforms: [] }))).toBe('Failed outside the platform stages')
-    expect(text(failure({ platform_state: 'unknown', failed_platforms: [] }))).toBe('Platforms unknown')
-    expect(text(failure({ platform_state: 'missing', failed_platforms: [] }))).toBe('Build no longer kept in Jenkins')
+  it('words the tag and the job line per new/known', () => {
+    const n = mount_([failure()], false)
+    expect(n.get('[data-testid="tag"]').text()).toBe('NEW · no ticket')
+    expect(n.get('[data-testid="platforms"]').text()).toBe('ppg-qa · rocky-9, debian-12')
+    const k = mount_([known], false)
+    expect(k.get('[data-testid="platforms"]').text()).toBe('pg_repack-parallel · rocky-9 · rocky-9, debian-12')
+    expect(mount_([failure({ failed_platforms: [] })], false).get('[data-testid="platforms"]').text()).toBe('ppg-qa · platforms unknown')
   })
 
-  it('shows since date and run count', () => {
-    expect(mount_([failure()], false).text()).toContain('27 Nov · 2 runs')
+  it('shows PG major, title with the project tag, and since', () => {
+    const w = mount_([failure()], false)
+    expect(w.text()).toContain('PG 16')
+    expect(w.text()).toContain('pg_repack-parallel · rocky-9')
+    expect(w.get('[data-testid="open-project"]').text()).toBe('ppg:staging:16')
+    expect(w.get('[data-testid="since"]').text()).toBe('Failing since27 Nov · 2 runs')
+    expect(mount_([failure({ since: null, since_runs: 0 })], false).get('[data-testid="since"]').text()).toContain('–')
+  })
+
+  it('links Jenkins with the build number', () => {
+    const a = mount_([failure()], false).get('[data-testid="jenkins"]')
+    expect(a.text()).toBe('Jenkins #812 ↗')
+    expect(a.attributes('href')).toBe('https://jenkins.example/job/x/812/')
+    expect(a.attributes('target')).toBe('_blank')
+  })
+
+  it('platform variant: chips per platform and the note per state', () => {
+    const mountP = (f: ReturnType<typeof failure>) => mount(QaFailingList, { props: { failures: [f], signedIn: false, variant: 'platform' } })
+    const w = mountP(failure())
+    expect(w.findAll('[data-testid="platform-chip"]').map((c) => c.text())).toEqual(['rocky-9 ✕', 'debian-12 ✕'])
+    expect(w.get('[data-testid="platform-note"]').text()).toBe('2 of 8 platforms failed')
+    expect(w.get('[data-testid="tag"]').text()).toBe('NEW')
+    expect(w.get('[data-testid="platforms"]').text()).toBe('ppg-qa · failing since 27 Nov · 2 runs')
+    expect(mountP(failure({ failed_platforms: ['a'], platform_count: 0 })).get('[data-testid="platform-note"]').text()).toBe('1 platform failed')
+    const note = (state: 'outside' | 'unknown' | 'missing') => mountP(failure({ platform_state: state, failed_platforms: [] })).get('[data-testid="platform-note"]').text()
+    expect(note('outside')).toBe('Failed outside the platform stages (e.g. setup or clean-up)')
+    expect(note('unknown')).toBe('Which platforms failed is not known (no data from Jenkins)')
+    expect(note('missing')).toBe('This build is no longer kept in Jenkins')
+    expect(mountP(failure({ failed_platforms: [], platform_state: 'unknown' })).find('[data-testid="platform-chip"]').exists()).toBe(false)
   })
 
   it('renders no link for an unsafe build url or ticket url', () => {
     const w = mount_([failure({ build_url: 'javascript:alert(1)' }), failure({ new: false, mark_id: 1, ticket: 'X-1', ticket_url: 'javascript:alert(2)', build_url: '' })], false)
     expect(w.find('a').exists()).toBe(false)
-    expect(w.get('[data-testid="ticket"]').text()).toBe('X-1')
+    expect(w.get('[data-testid="ticket"]').text()).toBe('KNOWN · X-1')
   })
 
   it('emits openProject when the project is clicked', async () => {
