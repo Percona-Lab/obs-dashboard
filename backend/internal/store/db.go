@@ -136,6 +136,54 @@ CREATE TABLE IF NOT EXISTS release_audit (
 );
 
 CREATE INDEX IF NOT EXISTS idx_release_audit_branch ON release_audit (branch);
+
+CREATE TABLE IF NOT EXISTS qa_runs (
+    id          INTEGER PRIMARY KEY,
+    attempt     INTEGER NOT NULL,
+    event       TEXT    NOT NULL,
+    conclusion  TEXT    NOT NULL DEFAULT '',
+    url         TEXT    NOT NULL,
+    started_at  TEXT    NOT NULL,
+    finished_at TEXT    NOT NULL,
+    builds      TEXT    NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_qa_runs_started ON qa_runs (started_at);
+
+CREATE TABLE IF NOT EXISTS qa_jenkins_builds (
+    url              TEXT PRIMARY KEY,
+    duration_s       REAL    NOT NULL DEFAULT 0,
+    failed_platforms TEXT,
+    missing          INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE TABLE IF NOT EXISTS qa_known_failures (
+    id         INTEGER PRIMARY KEY,
+    pipeline   TEXT    NOT NULL,
+    project    TEXT    NOT NULL,
+    component  TEXT    NOT NULL DEFAULT '',
+    label      TEXT    NOT NULL,
+    old_major  TEXT    NOT NULL DEFAULT '',
+    all_majors INTEGER NOT NULL DEFAULT 0,
+    ticket     TEXT    NOT NULL,
+    title      TEXT    NOT NULL DEFAULT '',
+    marked_by  TEXT    NOT NULL,
+    marked_at  TEXT    NOT NULL,
+    UNIQUE (pipeline, project, component, label, old_major, all_majors)
+);
+
+CREATE TABLE IF NOT EXISTS qa_audit (
+    id         INTEGER PRIMARY KEY,
+    at         TEXT    NOT NULL,
+    email      TEXT    NOT NULL,
+    action     TEXT    NOT NULL,
+    pipeline   TEXT    NOT NULL,
+    project    TEXT    NOT NULL,
+    component  TEXT    NOT NULL DEFAULT '',
+    label      TEXT    NOT NULL,
+    old_major  TEXT    NOT NULL DEFAULT '',
+    all_majors INTEGER NOT NULL DEFAULT 0,
+    ticket     TEXT    NOT NULL
+);
 `
 
 // columnExists reports whether table has a column named col.
