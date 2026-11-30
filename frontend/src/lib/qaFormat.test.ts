@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { fmtDuration, fmtDay, fmtShort, safeHref } from './qaFormat'
+import { fmtDuration, fmtDay, fmtShort, fmtAge, fmtAgo } from './qaFormat'
 
 describe('qaFormat', () => {
   it('formats durations', () => {
@@ -13,11 +13,11 @@ describe('qaFormat', () => {
     expect(fmtDay(null)).toBe('–')
     expect(fmtShort(null)).toBe('–')
   })
-  it('keeps only http(s) links', () => {
-    expect(safeHref('https://x/y')).toBe('https://x/y')
-    expect(safeHref('http://x/y')).toBe('http://x/y')
-    expect(safeHref('javascript:alert(1)')).toBe('')
-    expect(safeHref('')).toBe('')
-    expect(safeHref('ftp://x')).toBe('')
+  it('formats an age against now', () => {
+    const now = Date.parse('2026-11-28T03:00:00Z')
+    expect(fmtAge('2026-11-28T02:12:00Z', now)).toBe('48m')
+    expect(fmtAge(null, now)).toBe('–')
+    expect(fmtAgo('2026-11-28T02:57:00Z', now)).toBe('3 min ago')
+    expect(fmtAgo('2026-11-28T03:00:00Z', now)).toBe('just now')
   })
 })

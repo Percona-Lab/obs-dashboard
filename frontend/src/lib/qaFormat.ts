@@ -29,7 +29,38 @@ export function fmtShort(iso: string | null): string {
   return `${d.getUTCDate()} ${MONTHS[d.getUTCMonth()]}`
 }
 
-// The URL when it is absolute http(s), else '' (never a javascript: href).
-export function safeHref(url: string): string {
-  return /^https?:\/\//i.test(url) ? url : ''
+// Pill classes per major status and dot classes per run kind (theme colours only).
+export const STATUS_PILL: Record<string, string> = {
+  pass: 'border-ok text-ok',
+  known: 'border-warn text-warn',
+  fail: 'border-fail text-fail',
+  running: 'border-info text-info',
+  queued: 'border-info text-info',
+  none: 'border-border text-text-muted',
+}
+
+export const KIND_DOT: Record<string, string> = {
+  pass: 'bg-ok',
+  known: 'bg-warn',
+  fail: 'bg-fail',
+  error: 'bg-fail',
+  running: 'bg-info',
+  queued: 'bg-info',
+  skipped: 'bg-text-muted',
+}
+
+// 'just now', '3 min ago', '2h 5m ago' for an ISO time against now (ms).
+export function fmtAgo(iso: string | null, now: number): string {
+  const d = parse(iso)
+  if (!d) return '–'
+  const mins = Math.max(0, Math.round((now - d.getTime()) / 60_000))
+  if (mins < 1) return 'just now'
+  return mins < 60 ? `${mins} min ago` : `${fmtDuration(mins * 60)} ago`
+}
+
+// How long ago an ISO time was, as a duration ('48m'), against now (ms).
+export function fmtAge(iso: string | null, now: number): string {
+  const d = parse(iso)
+  if (!d) return '–'
+  return fmtDuration(Math.max(0, (now - d.getTime()) / 1000))
 }

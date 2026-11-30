@@ -130,6 +130,13 @@ function selectContext(ctx: Context) {
   // exactly like a click does.
 }
 
+// A QA failure's OBS project opens on the board, in the context whose prefix it starts with.
+function openQaProject(project: string) {
+  const ctx = contexts.value.find(c => project.startsWith(c.prefix))
+  if (ctx) selectContext(ctx)
+  mainTab.value = 'board'
+}
+
 // Event window state
 const windowMin = ref(60)
 const customFrom = ref<string | null>(null)
@@ -328,7 +335,7 @@ watch(selectedContext, () => refresh())
         @update:overview-window="overviewWindow = $event"
       />
       <CvePanel v-else-if="mainTab === 'cves'" :view="cveView" @update:view="cveView = $event" />
-      <QaPanel v-else-if="mainTab === 'qa'" />
+      <QaPanel v-else-if="mainTab === 'qa'" v-model:major="qaMajor" @open-builds="openQaProject" />
       <ReleasePanel v-else-if="mainTab === 'release' && signedIn" @open-builds="mainTab = 'board'" />
       <SettingsPanel v-else-if="mainTab === 'settings' && signedIn" />
     </div>
