@@ -92,39 +92,84 @@ Ricardo picked approach 1.
 
 ### What the tab shows
 
+The structure follows the original page in PR #241 (its `app.js`), section for
+section, drawn in obs-dashboard's own style: the Builds tab's monospace for
+identifiers, counts and times, its filled uppercase tags, 12px cards and a
+coloured left border on rows. Three things are ours and not in the original:
+the job list of a running nightly, Mark known / Clear, and "Known, passing
+now".
+
 ```
-QA   Mon PG 14 → Sat PG 19                      refreshed 3 min ago
+Nightly QA                                                updated 3 min ago
+OBS ppg:devel + ppg:staging · PG 14 – 19 · one major per night      Refreshes
+(Mon PG 14 → Sat PG 19)                                          every 10 min
 
-[ Running now: PG 18 · 31 / 52 jobs · 2 failing · running for 48m   ▸ jobs ]
+[ RUNNING NOW  PG 18 nightly  ████████░░░░  31 / 52 done  2 failing so far  started 48m ago ↗  ▸ jobs ]
 
-Major  Status    Failing     Last run     Run time           Last 5 runs
-PG 19  ● pass    0 / 52      Sat 28 Nov   1h 18m             ● ● ● ● ●
-PG 18  ◐ running 31 / 52     Fri 27 Nov   1h 22m             ◐ ● ● ● ●
-PG 17  ● known   1 / 50      Thu 26 Nov   2h 05m  +52% slow  ● ● ● ● ●
-PG 16  ● fail    3 / 50 (2 new) ...
+Majors                              Last 5 runs: newest → oldest (nightly and manual)
+MAJOR  STATUS                       FAILING  LAST RUN     RUN TIME          LAST 5 RUNS
+PG 19  ✓ ALL PASSING                0 / 52   Sat 28 Nov   1h 18m            ✓ ✓ K ✕ –   Details →
+                                                          median 1h 17m
+PG 18  RUNNING · 31 / 52            0 / 52   Fri 27 Nov   1h 18m            … ✓         Details →
+PG 17  1 FAILING · ALL KNOWN        1 / 50   Thu 26 Nov   2h 5m             ✓ ✓ K ✕ –   Details →
+                                                          +52% vs median 1h 22m
+PG 16  2 FAILING  2 NEW  ◌ 1 NOT RUN 2 / 50  Wed 25 Nov   1h 18m            ✓ ✓ K ✕ –   Details →
+legend: All passing · Known failures only · New failures · Running · Queued · Skipped
 
-Failing now
-NEW    PG 16  ppg:staging:16  pg_repack-parallel · rocky-9   2 of 8 platforms   since 27 Nov · 2 runs   #812   [Mark known]
-KNOWN  PG 17  PG-2886  pg_tde_archive_decrypt not decrypted  debian-13          since 20 Nov · 4 runs   #455   [Clear]
+Failing now                                             [All · 3] [New · 2] [Known · 1]
+NEW · NO TICKET   PG 16  pg_repack-parallel · rocky-9  ppg:staging:16    FAILING SINCE      Jenkins #812 ↗  [Mark known]
+                         pg_repack-parallel · rocky-9, rocky-9-arm       27 Nov · 2 runs
+KNOWN · PG-2886 ↗ PG 17  pg_tde_archive_decrypt not decrypted  ppg:staging:17   20 Nov · 4 runs   Jenkins #455 ↗  [Clear]
+
+Known, passing now
+PG-2857  Flaky testcase in PGSM testsuite                    passing for 3 runs   [Clear]
 ```
 
-- **Overview table**: one row per major. Status is `pass`, `known` (failing,
-  all marked), `fail` (at least one NEW failure), `running`, `queued` or
-  `none`. A row opens the major's detail view.
-- **Running now / queued**: one banner per unfinished nightly: majors, jobs
-  done / total, failing so far, running or queued for how long, whether it is a
-  re-run. It expands to the run's QA jobs: name, state, link to the GitHub job
-  and, when the job's annotations carry one, the Jenkins build link.
-- **Failing now**: NEW first, then by major descending. Each row: major, OBS
-  project, build title, failed platforms with a note (N of M failed / failed
-  outside the platform stages / unknown without Jenkins / build no longer kept
-  in Jenkins), failing since (date and number of consecutive runs), Jenkins
-  build link. The OBS project name links to that project on the build board.
-  *(my call)*
-- **Major detail**: last run and its time window, failing / new / known
-  tickets, run times of the last 5 completed runs against the median, the
-  slowest build and its usual duration, failing builds, and builds that did not
-  run with their error and a link to the GitHub job.
+- **Header**: title; subtitle with the OBS project families tested, the range
+  of majors and the schedule; on the right "updated N min ago" (the collector's
+  last successful refresh, "not refreshed yet" before the first one) and
+  "Refreshes every 10 min". Under it, a line when the page could not load its
+  data, then the warnings.
+- **Running now**: one block per running nightly: its name (`PG 18 nightly`,
+  `Nightly` until its major is known, "(re-run)"), a progress bar, jobs done /
+  total, failing so far, and "started … ago" linking to the run. A "jobs"
+  toggle expands to the run's QA jobs: name, state, link to the GitHub job and,
+  when the job's annotations carry one, the Jenkins build link.
+- **Queued**: one block listing the nightlies waiting to start, with why they
+  wait (behind the running one, or no runner free).
+- **Majors card**: one row per major.
+  - Status in words: "All passing", "N failing" with a separate "N new" tag,
+    "N failing · all known", "Running · done / total", "Queued", "No runs yet";
+    plus "◌ N not run" when builds of the last run never ran.
+  - Failing / total builds of the last run with results.
+  - Last run, and under it the newest night when that night ran no build.
+  - Run time, and under it "+N% vs median …" when slow, else the median.
+  - Last 5 runs as marked squares (✓ pass, ✕ fail, K known, … running, ⋯
+    queued, – skipped, ! error), each linking to its run on GitHub.
+  - "Details →"; the row itself also opens the major's detail view.
+  - A legend and the slow rule under the table.
+- **Failing now card**: NEW first, then by major descending, with filter
+  buttons All / New / Known. Each row: the tag ("NEW · no ticket" or "KNOWN ·
+  ticket" linking to the ticket), the major, the title with the OBS project as
+  a tag, under it the job and the failed platforms, "Failing since" (date and
+  number of consecutive runs), and "Jenkins #N". The OBS project tag opens that
+  project's context on the build board. *(my call)* Signed-in users get Mark
+  known / Clear at the end of the row.
+- **Known, passing now**: marks whose build passes again (see Known failures).
+- **Major detail** (`?tab=qa&major=17`): "← All majors"; a header with the
+  major's projects and its weekday; then
+  - four cards: Failing (last run) with new / known (tickets) / not run; Last
+    run with its time window and nightly or manual; Run time against the
+    median; Slowest build with its usual duration.
+  - "Run time, last 5 runs": a column chart, oldest to newest, the duration
+    above each column, slow runs in the failure colour, and a dashed line at
+    the median.
+  - "Failing builds, by platform": per build the tag, title, project, job and
+    failing since, the Jenkins link, one chip per failed platform and a note (N
+    of M platforms failed / failed outside the platform stages / not known
+    without Jenkins / build no longer kept in Jenkins).
+  - "Not run (N)": builds Jenkins never ran, with their error and a link to
+    the GitHub job.
 - **Warnings**: problems that do not stop a refresh (GitHub unreadable,
   schedule unreadable, Jenkins refused) show as a line at the top.
 
@@ -148,6 +193,11 @@ changes to the PR are not tracked. The rules stay the same:
 - A run counts as queued only while none of its current attempt's jobs has
   started; GitHub reports a working run as queued whenever its next jobs wait
   for a runner.
+- A scheduled nightly that has started but reported no build yet belongs to
+  the schedule's major for its weekday, so that major shows as queued or
+  running from the start. *(added after review)*
+- A running major keeps last night's failing / total; its progress is jobs
+  done / total of the running nightly. *(added after review)*
 
 Majors are not hardcoded: the list is the union of the majors in the schedule
 file and the majors found in the stored runs. *(my call)*
@@ -181,7 +231,9 @@ file and the majors found in the stored runs. *(my call)*
   a small "Known, passing now" section with "passing for N runs" and a Clear
   action, so stale marks are visible. For an all-majors mark N is the smallest
   count among the majors it matches. *(my call)*
-- Marking and clearing record who and when.
+- Marking and clearing record who and when, in the database and the audit
+  table. The page does not show who marked a failure: reading the tab is
+  public and the marker is an email address.
 
 ### Access
 
@@ -252,7 +304,7 @@ fetched: after a first start or a long outage, history begins with those 40.
 ### API
 
 - `GET /api/qa`: the dashboard data, public. Includes whether the feature is
-  on.
+  on and when the collector last refreshed successfully.
 - `POST /api/qa/known`: mark (build key, major or all, ticket, title).
   Signed-in.
 - `DELETE /api/qa/known/{id}`: clear. Signed-in.
@@ -275,13 +327,17 @@ this the token would go to whatever URL a report names.)*
 ### Frontend
 
 - `'qa'` added to `MainTab`, a pill in `AppHeader.vue`, a panel in `App.vue`.
-- `components/qa/`: the panel, the majors table, the failing list, the running
-  banner with its job list, the major detail, the mark-known dialog.
+- `components/qa/`: the panel, a shared header, the running banner with its
+  job list, the queued block, the majors table, the failing list (overview rows
+  and the detail's by-platform layout), the run-time chart, the major detail,
+  the mark-known dialog.
 - `composables/useQa.ts`: polls `GET /api/qa` every 15 seconds while the tab is
   open, like `useRelease.ts`; the mark and clear calls.
 - The selected major is kept in the URL so a detail view can be linked.
-- Existing styling: `StatCard`, the grid-table pattern, status pills in the
-  theme's `ok` / `warn` / `fail` / `info` colours.
+- Styling follows the Builds tab's package card: monospace identifiers, filled
+  uppercase tags in the theme's `ok` / `warn` / `fail` / `info` tints, 12px
+  cards, a coloured left border on rows. No chart library: the run-time chart
+  is plain CSS.
 
 ## Left to the builder
 
