@@ -137,6 +137,60 @@ deletion report). It does not work against a repository that lacks them.
 Who performed each step is recorded only in the dashboard's own audit log. It
 is never written to GitHub, because the repository is public.
 
+## QA tab
+
+The QA tab shows the results of the PPG nightly QA, the `obs-nightly-qa.yml`
+workflow of `release.github_repo`. Manual `OBS QA Run` runs and release QA are
+not shown. Reading the tab is public; marking known failures needs a signed-in
+user.
+
+For each PostgreSQL major the overview shows the status, the failing and total
+builds, the last run, its run time and the last five nightly runs. A row opens
+the major's detail view: the last run and its time window, its failing builds
+by platform, the slowest build, and the builds that did not run. The tab also
+lists the nightlies that are running or queued, with their jobs, and every
+current failure, with the platforms that failed and since when it fails.
+
+The tab uses the release GitHub connection described above, so it is shown
+when that connection is configured. The credentials need read access to
+Actions and Contents. The nightly workflow must write each job's name into a
+`qa-job.txt` file in its `qa-report-*` artifacts. Without that file, a build
+that did not run links to the workflow run instead of its job, and a QA job
+that left no report (it timed out, or its runner was lost) cannot be told from
+one that does not exist: the major then shows fewer builds, with no sign that
+any are missing. With the file, such a job is listed under "did not run". The reports
+must also carry each qa entry's `name` (written by `percona_obs qa run
+--report-json`): it is what tells apart entries that share a Jenkins job, such
+as the ubi8, ubi9 and ubi10 container lanes. Without it those builds count as
+one, and a mark on one covers the others. A failure from a report written
+before entry names cannot be marked: the tab says when it can be.
+
+A mark follows the entry's name. Renaming or removing a `qa:` entry in
+obs-packaging starts its "failing since" count again and leaves its mark
+matching nothing; such marks are listed under "Known, not seen in recent
+runs", where they can be cleared.
+
+Jenkins is optional. When it is configured, the tab adds build durations, the
+platforms that failed and the slowest build. Without it, those values are
+missing and the rest of the tab works. Set `QA_JENKINS_URL`, `QA_JENKINS_USER`
+and `QA_JENKINS_TOKEN` (or the `qa:` section of `config.yaml`). The token is
+sent only to build URLs under `QA_JENKINS_URL`. A Jenkins that refuses the
+credentials or cannot be reached turns Jenkins off for that refresh and adds a
+warning to the tab.
+
+A signed-in user can mark a failure as known. A known mark records the ticket
+and a short title, applies to one major or to all majors, and is shown on the
+failure in the tab. A mark stays until someone clears it, even when the build
+passes again. Marks that are passing now are listed separately so that stale
+marks are visible. Any signed-in user can mark or clear any mark, and every
+change is recorded in the audit log. The ticket links to
+`https://perconadev.atlassian.net/browse/{ticket}` by default, where `{ticket}`
+is replaced by the ticket key. Set `QA_TICKET_URL` to use another address.
+
+The dashboard refreshes the QA data every 10 minutes, and every minute while a
+nightly is unfinished. Finished runs are stored in its SQLite database and kept
+for 90 days, so the tab has data right after a restart.
+
 ## Development
 
 ```sh

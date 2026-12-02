@@ -1,6 +1,7 @@
 package config
 
 import (
+	"errors"
 	"fmt"
 	"net/url"
 	"os"
@@ -23,6 +24,7 @@ type Config struct {
 	Auth       AuthConfig
 	Upgrades   UpgradesConfig
 	Release    ReleaseConfig
+	QA         QAConfig
 	// Instances lists every OBS instance the dashboard reads from, in config
 	// order. Always at least one (the legacy instance when obs_instances is
 	// absent).
@@ -324,6 +326,7 @@ func Load() (*Config, error) {
 	v.SetDefault("upgrades.github_repo", "Percona-Lab/obs-dashboard")
 	v.SetDefault("upgrades.check_interval", "1h")
 	v.SetDefault("release.github_repo", "percona/obs-packaging")
+	v.SetDefault("qa.ticket_url", "https://perconadev.atlassian.net/browse/{ticket}")
 
 	// Config file (optional)
 	cfgFile := "config.yaml"
@@ -367,6 +370,10 @@ func Load() (*Config, error) {
 		{"release.github_repo", "RELEASE_GITHUB_REPO"},
 		{"release.github_app_id", "RELEASE_GITHUB_APP_ID"},
 		{"release.github_app_private_key", "RELEASE_GITHUB_APP_PRIVATE_KEY"},
+		{"qa.jenkins_url", "QA_JENKINS_URL"},
+		{"qa.jenkins_user", "QA_JENKINS_USER"},
+		{"qa.jenkins_token", "QA_JENKINS_TOKEN"},
+		{"qa.ticket_url", "QA_TICKET_URL"},
 	} {
 		_ = v.BindEnv(pair[0], pair[1])
 	}
@@ -477,6 +484,12 @@ func Load() (*Config, error) {
 	}
 	cfg.Release = releaseCfg
 
+	qaCfg, err := loadQA(v)
+	if err != nil {
+		return nil, err
+	}
+	cfg.QA = qaCfg
+
 	return cfg, nil
 }
 
@@ -548,4 +561,38 @@ func loadRelease(v *viper.Viper) (ReleaseConfig, error) {
 		GitHubAppID:         strings.TrimSpace(v.GetString("release.github_app_id")),
 		GitHubAppPrivateKey: strings.TrimSpace(v.GetString("release.github_app_private_key")),
 	}, nil
+}
+
+// QAConfig configures the QA tab. Jenkins is optional: without it the tab
+// shows GitHub data only. The token is never printed.
+type QAConfig struct {
+	JenkinsURL   string // qa.jenkins_url, QA_JENKINS_URL; the only host the token is sent to
+	JenkinsUser  string // qa.jenkins_user, QA_JENKINS_USER
+	JenkinsToken string // qa.jenkins_token, QA_JENKINS_TOKEN
+	TicketURL    string // qa.ticket_url, QA_TICKET_URL; {ticket} is replaced by the ticket key
+}
+
+// httpURL reports whether s is an absolute http(s) URL with a host.
+func httpURL(s string) bool {
+	u, err := url.Parse(s)
+	return err == nil && (u.Scheme == "http" || u.Scheme == "https") && u.Host != ""
+}
+
+func loadQA(v *viper.Viper) (QAConfig, error) {
+	c := QAConfig{
+		JenkinsURL:   strings.TrimSpace(v.GetString("qa.jenkins_url")),
+		JenkinsUser:  strings.TrimSpace(v.GetString("qa.jenkins_user")),
+		JenkinsToken: strings.TrimSpace(v.GetString("qa.jenkins_token")),
+		TicketURL:    strings.TrimSpace(v.GetString("qa.ticket_url")),
+	}
+	if c.JenkinsURL != "" && !httpURL(c.JenkinsURL) {
+		return QAConfig{}, errors.New("qa.jenkins_url must be an absolute http(s) URL")
+	}
+	if u, err := url.Parse(c.JenkinsURL); err == nil && u.User != nil {
+		return QAConfig{}, errors.New("qa.jenkins_url must not contain a user name or password; use qa.jenkins_user and qa.jenkins_token")
+	}
+	if !strings.Contains(c.TicketURL, "{ticket}") || !httpURL(c.TicketURL) {
+		return QAConfig{}, errors.New("qa.ticket_url must be an http(s) URL containing {ticket}")
+	}
+	return c, nil
 }

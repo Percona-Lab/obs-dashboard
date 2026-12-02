@@ -111,3 +111,12 @@ describe('AppHeader CVEs tab', () => {
     expect(mountHeader().find('[data-testid="cves-new-badge"]').exists()).toBe(false)
   })
 })
+
+describe('AppHeader QA tab', () => {
+  it('shows the QA pill to everyone when enabled, and not otherwise', async () => {
+    expect(mountHeader().find('[data-testid="qa-tab"]').exists()).toBe(false)
+    const w = mount(AppHeader, { props: { theme: 'light', mainTab: 'overview', qaEnabled: true } })
+    await w.find('[data-testid="qa-tab"]').trigger('click')
+    expect(w.emitted('update:main-tab')).toEqual([['qa']])
+  })
+})

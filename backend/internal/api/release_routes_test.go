@@ -106,6 +106,11 @@ func (f fakeChecker) Check(context.Context) release.ConnStatus { return f.st }
 
 func releaseRouterGH(t *testing.T, rel ReleaseService, ghc GitHubChecker) (http.Handler, string) {
 	t.Helper()
+	return routerFull(t, rel, nil, ghc)
+}
+
+func routerFull(t *testing.T, rel ReleaseService, qaSvc QAService, ghc GitHubChecker) (http.Handler, string) {
+	t.Helper()
 	db, err := store.Open(filepath.Join(t.TempDir(), "obsboard.db"))
 	if err != nil {
 		t.Fatal(err)
@@ -117,7 +122,7 @@ func releaseRouterGH(t *testing.T, rel ReleaseService, ghc GitHubChecker) (http.
 		t.Fatal(err)
 	}
 	obsClient := obs.SingleFleet(obs.NewClient(stubOBSServer(t).URL, "user", "pass"), "isv:percona")
-	return NewRouter(db, hub.New(), obsClient, fakeStatter{}, new(atomic.Bool), time.Duration(0), fakePollState{s: "active"}, auth.NewService(db, opts), nil, nil, rel, ghc, nil), sid
+	return NewRouter(db, hub.New(), obsClient, fakeStatter{}, new(atomic.Bool), time.Duration(0), fakePollState{s: "active"}, auth.NewService(db, opts), nil, nil, rel, qaSvc, ghc, nil), sid
 }
 
 func relCall(h http.Handler, method, path, body, origin, sid string) *httptest.ResponseRecorder {

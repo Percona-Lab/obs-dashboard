@@ -123,3 +123,17 @@ auth:
 upgrades:
   github_repo: Percona-Lab/obs-dashboard
   check_interval: 1h
+
+# QA tab: the PPG nightly QA (obs-nightly-qa.yml), read with the release
+# GitHub connection above. Jenkins is optional: it adds build durations and
+# which platforms failed. The token is only ever sent to jenkins_url.
+qa:
+  # Env: QA_JENKINS_URL. Base URL of the Jenkins that runs the QA builds,
+  # e.g. https://jenkins.example.com/. Empty: Jenkins is not asked.
+  jenkins_url: ""
+  # Env: QA_JENKINS_USER.
+  jenkins_user: ""
+  # Env: QA_JENKINS_TOKEN. A Jenkins API token. Set it in the environment, not here.
+  jenkins_token: ""
+  # Where a known failure's ticket links to.
+  ticket_url: "https://perconadev.atlassian.net/browse/{ticket}"
