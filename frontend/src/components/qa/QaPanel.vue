@@ -132,7 +132,7 @@ async function clearMark(id: number) {
         </section>
         <section v-if="data.unseen_marks.length" class="flex flex-col gap-2">
           <h3 class="m-0 text-[15px] font-bold text-text-primary">Known, not seen in recent runs</h3>
-          <p class="m-0 text-[12px] text-text-muted">These marks match no build of the latest runs: the QA entry was renamed or removed. Clear them, and mark the failure again if it is still there.</p>
+          <p class="m-0 text-[12px] text-text-muted">These marks match no build of the latest runs. This usually means the QA entry was renamed or removed in obs-packaging: if so, clear the mark, and mark the failure again if it is still there.</p>
           <div class="flex flex-col rounded-[12px] border border-border bg-bg-card overflow-hidden">
             <div v-for="m in data.unseen_marks" :key="m.mark_id" data-testid="unseen-mark" class="flex flex-wrap items-center gap-x-4 border-t border-t-border first:border-t-0 border-l-4 border-l-border px-4 py-2.5 text-[12.5px]">
               <a v-if="safeHref(m.ticket_url)" :href="safeHref(m.ticket_url)" target="_blank" rel="noopener noreferrer" class="font-bold text-brand-purple no-underline">{{ m.ticket }}</a>

@@ -39,8 +39,12 @@ type Build struct {
 	Result   *string        `json:"result"` // nil: did not run
 	BuildURL string         `json:"build_url"`
 	Error    string         `json:"error"`
-	Job      string         `json:"job"`     // GitHub job name, from qa-job.txt
-	JobURL   string         `json:"job_url"` // set for builds that did not run
+	// NoReport: a QA job of the run that left no report, so nothing is known
+	// about its builds: only Job, JobURL, Project and Error are set. It counts
+	// as not run.
+	NoReport bool   `json:"no_report,omitempty"`
+	Job      string `json:"job"`     // GitHub job name, from qa-job.txt
+	JobURL   string `json:"job_url"` // set for builds that did not run
 }
 
 // NotRun reports whether the build never ran.

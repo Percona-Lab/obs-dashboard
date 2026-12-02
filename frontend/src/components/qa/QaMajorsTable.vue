@@ -46,7 +46,7 @@ function pillText(m: QaMajorRow): string {
       <span class="flex flex-wrap items-center gap-1.5">
         <span data-testid="status-pill" :class="[TAG, STATUS_PILL[m.status]]">{{ pillText(m) }}</span>
         <span v-if="m.status === 'fail' && m.new > 0" data-testid="new-tag" :class="TAG" class="bg-fail text-white">{{ m.new }} new</span>
-        <button v-if="m.not_run > 0" data-testid="not-run-tag" type="button" :title="`Builds Jenkins never ran: see why on the PG ${m.major} page`" :class="TAG" class="cursor-pointer border-none bg-blocked-tint text-blocked" @click.stop="$emit('select', m.major)">◌ {{ m.not_run }} not run</button>
+        <button v-if="m.not_run > 0" data-testid="not-run-tag" type="button" :title="`Builds that did not run, or QA jobs that left no report: see why on the PG ${m.major} page`" :class="TAG" class="cursor-pointer border-none bg-blocked-tint text-blocked" @click.stop="$emit('select', m.major)">◌ {{ m.not_run }} not run</button>
       </span>
 
       <span data-testid="failing" class="font-mono text-[12px] tabular-nums text-text-primary">{{ m.runs.length ? `${m.failing} / ${m.total}` : '–' }}</span>

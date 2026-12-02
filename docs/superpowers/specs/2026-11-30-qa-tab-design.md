@@ -235,10 +235,20 @@ file and the majors found in the stored runs. *(my call)*
   marked, in the tab or through the API: its key changes with the next
   report, and until then it shares the key with its siblings. The row says it
   can be marked after that major's next nightly. *(added after review)*
+- A QA job of a finished run that left no report (no Jenkins config, a
+  timeout, a lost runner) is kept as a build that did not run, with the job's
+  name, a link to the job and a fixed explanation. Without this the major
+  showed fewer builds and nothing else. Reports name their job (`qa-job.txt`),
+  so the run's `OBS QA / …` jobs that no report names are the ones; a skipped
+  job is not one. With a report from a workflow that does not write the file,
+  jobs cannot be matched and none is added. A job of a project that names no
+  major counts toward the run's major. *(added after review)*
 - A mark that matches no build in any major's last completed run is listed
   under "Known, not seen in recent runs" with Clear: its qa entry was renamed
   or removed. Renaming an entry also restarts "failing since". *(added after
-  review: such a mark was shown nowhere and could not be cleared.)*
+  review: such a mark was shown nowhere and could not be cleared.)* A mark is
+  not listed there while a run it applies to has a job without a report: its
+  build may be one of that job's.
 - Any signed-in user may mark, and may clear anyone's mark. There are no roles,
   as elsewhere in the dashboard.
 - Marking a build that already has a mark of the same scope replaces its ticket

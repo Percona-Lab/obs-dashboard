@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/percona/obs-dashboard/internal/release"
 	"github.com/percona/obs-dashboard/internal/store"
 )
 
@@ -289,5 +290,71 @@ func TestMarksThatMatchNoBuildAreListedAsUnseen(t *testing.T) {
 	}
 	if len(d.PassingMarks) != 0 {
 		t.Errorf("passing = %+v", d.PassingMarks)
+	}
+}
+
+func TestJobWithoutReportShowsAsNotRunAndKeepsItsMarks(t *testing.T) {
+	// Night 1: both QA jobs report. Night 2: the ubi8 job dies (runner lost),
+	// so only ubi9 reports, and passes.
+	report := func(flavour, result string) map[string][]byte {
+		return reportFiles("OBS QA / ppg:staging:18:containers / "+flavour, "docker-server-parallel", "isv:percona:ppg:staging:18:containers",
+			map[string]any{"label": "", "name": flavour, "result": result, "params": map[string]any{"SERVER_VERSION": "18.1"}})
+	}
+	gh := newFakeGH()
+	gh.runs = append(gh.runs, ghRun(2, "completed", "failure", "schedule", 28), ghRun(1, "completed", "failure", "schedule", 21))
+	gh.addArtifact(1, 10, "qa-report-0", day(21, 3), report("ubi8", "FAILURE"))
+	gh.addArtifact(1, 11, "qa-report-1", day(21, 3), report("ubi9", "SUCCESS"))
+	gh.addArtifact(2, 21, "qa-report-1", day(28, 3), report("ubi9", "SUCCESS"))
+	for id := int64(1); id <= 2; id++ {
+		gh.jobs[id] = []release.Job{
+			{ID: id*100 + 1, Name: "OBS QA / ppg:staging:18:containers / ubi8", Status: "completed", Conclusion: "failure", HTMLURL: "https://github/job/ubi8"},
+			{ID: id*100 + 2, Name: "OBS QA / ppg:staging:18:containers / ubi9", Status: "completed", Conclusion: "success", HTMLURL: "https://github/job/ubi9"},
+			{ID: id*100 + 3, Name: "OBS QA / ppg:staging:18:containers / ubi10", Status: "completed", Conclusion: "skipped"},
+			{ID: id*100 + 4, Name: "Aggregate QA badges", Status: "completed", Conclusion: "failure"},
+		}
+	}
+	s, _ := newTestService(t, gh, nil)
+	mustRefresh(t, s)
+	d := mustDashboard(t, s)
+	// Night 1's failure was marked; on night 2 that build is simply absent.
+	k := Key{Pipeline: "docker-server-parallel", Project: "ppg:staging:18:containers", Name: "ubi8", Label: "default"}
+	if err := s.Mark("a@x.com", MarkRequest{Key: k, Major: "18", Ticket: "PG-1"}); err != nil {
+		t.Fatal(err)
+	}
+	d = mustDashboard(t, s)
+	r := rowOf(t, d, "18")
+	if r.Total != 1 || r.NotRun != 1 || r.Failing != 0 {
+		t.Fatalf("row = %+v", r)
+	}
+	nr := d.Details["18"].NotRun
+	if len(nr) != 1 || nr[0].Pipeline != "ppg:staging:18:containers / ubi8" || nr[0].Label != "" ||
+		nr[0].JobURL != "https://github/job/ubi8" || nr[0].Error != NoReportError {
+		t.Fatalf("not run = %+v", nr)
+	}
+	if len(d.UnseenMarks) != 0 || len(d.PassingMarks) != 0 {
+		t.Fatalf("a mark on a job without a report is listed: unseen %+v passing %+v", d.UnseenMarks, d.PassingMarks)
+	}
+}
+
+func TestNoReportJobs(t *testing.T) {
+	jobs := []release.Job{{Name: "OBS QA / ppg:staging:common:tools / x", Status: "completed", Conclusion: "failure", HTMLURL: "u"}}
+	// A report written by an older workflow names no job: nothing to match.
+	old := []Build{{Pipeline: "p"}}
+	if got := addNoReportJobs(old, jobs); len(got) != 1 {
+		t.Errorf("old workflow: %+v", got)
+	}
+	// An artifact with the job's name only: the job died before its report.
+	got, err := buildsOf(map[string][]byte{"qa-job.txt": []byte("OBS QA / ppg:staging:17 / pg_repack\n")})
+	if err != nil || len(got) != 1 || !got[0].NoReport || !got[0].NotRun() || MajorOf(got[0].Params, got[0].Label) != "17" {
+		t.Fatalf("job-only artifact: %+v, err %v", got, err)
+	}
+	// A job of a project that names no major goes to the run's major.
+	orphan := addNoReportJobs(nil, jobs)
+	if len(orphan) != 1 || MajorOf(orphan[0].Params, orphan[0].Label) != "" {
+		t.Fatalf("orphan = %+v", orphan)
+	}
+	d := compute([]Run{crun(1, 9, cb("p", "SUCCESS", "", nil), orphan[0])}, nil, nil, nil)
+	if r := rowOf(t, d, "18"); r.NotRun != 1 || r.Total != 1 {
+		t.Errorf("row = %+v", r)
 	}
 }

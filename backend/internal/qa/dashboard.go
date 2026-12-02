@@ -297,10 +297,22 @@ func Compute(in Input) Dashboard {
 			continue
 		}
 		groups := map[string][]Build{}
+		var orphans []Build // jobs without a report, of a project that names no major
 		for _, b := range r.Builds {
 			if m := MajorOf(b.Params, b.Label); m != "" {
 				groups[m] = append(groups[m], b)
+			} else if b.NoReport {
+				orphans = append(orphans, b)
 			}
+		}
+		if len(groups) == 0 && len(orphans) > 0 && r.Event == "schedule" {
+			// every job died: the schedule says the night's major
+			if m := in.Schedule[weekdays[(int(r.StartedAt.UTC().Weekday())+6)%7]]; set[m] {
+				groups[m] = nil
+			}
+		}
+		for m := range groups {
+			groups[m] = append(groups[m], orphans...)
 		}
 		if r.Status != "completed" && len(r.Builds) == 0 && r.Event == "schedule" {
 			// a scheduled night that has just started: no report yet, so the
@@ -565,7 +577,12 @@ func Compute(in Input) Dashboard {
 					if jobURL == "" {
 						jobURL = last.URL
 					}
-					det.NotRun = append(det.NotRun, NotRunBuild{Label: labelOrDefault(b), Pipeline: b.Pipeline, Error: b.Error, JobURL: jobURL})
+					nr := NotRunBuild{Label: labelOrDefault(b), Pipeline: b.Pipeline, Error: b.Error, JobURL: jobURL}
+					if b.NoReport {
+						// nothing is known but the job: show its name
+						nr.Pipeline, nr.Label = strings.TrimSpace(strings.TrimPrefix(b.Job, JobPrefix)), ""
+					}
+					det.NotRun = append(det.NotRun, nr)
 				}
 			}
 			if slowest != nil {
@@ -607,7 +624,7 @@ func passingMarks(in Input, majors []string, completedOf map[string][]majorRun, 
 		matches := func(b Build, major string) bool {
 			return MatchMark(KeyOf(b), major, one) != nil
 		}
-		ok, anyPassed, seen := true, false, false
+		ok, anyPassed, seen, gaps := true, false, false, false
 		minRuns := -1
 		buildTitle := ""
 		for _, m := range majors {
@@ -617,6 +634,11 @@ func passingMarks(in Input, majors []string, completedOf map[string][]majorRun, 
 			}
 			passedHere := false
 			for _, b := range runs[0].builds {
+				if b.NoReport && (mark.AllMajors || mark.Major == m) {
+					// The mark's build may be one of this job's: its absence
+					// says nothing.
+					gaps = true
+				}
 				if !matches(b, m) {
 					continue
 				}
@@ -657,6 +679,9 @@ func passingMarks(in Input, majors []string, completedOf map[string][]majorRun, 
 			if minRuns < 0 || count < minRuns {
 				minRuns = count
 			}
+		}
+		if !seen && gaps {
+			continue
 		}
 		if !seen {
 			parts := []string{mark.Pipeline}

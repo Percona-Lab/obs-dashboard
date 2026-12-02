@@ -88,7 +88,7 @@ const NOTE = 'text-[12.5px] text-text-muted'
       <p class="m-0 px-5 py-3 text-[12.5px] text-text-muted">Builds of the last run that Jenkins never ran. Their GitHub jobs passed, so GitHub doesn't show them as failing.</p>
       <div v-for="(b, i) in detail.not_run" :key="i" data-testid="not-run-row" class="flex flex-col gap-1 border-t border-t-border border-l-4 border-l-blocked px-4 py-2.5 text-[12.5px]">
         <div class="flex flex-wrap items-center justify-between gap-x-4">
-          <span class="text-[13px] font-bold text-text-primary">{{ b.pipeline }} · {{ b.label }}</span>
+          <span class="text-[13px] font-bold text-text-primary">{{ b.label ? `${b.pipeline} · ${b.label}` : b.pipeline }}</span>
           <a v-if="safeHref(b.job_url)" :href="safeHref(b.job_url)" target="_blank" rel="noopener noreferrer" class="text-[11.5px] font-bold text-brand-purple no-underline whitespace-nowrap">GitHub job ↗</a>
         </div>
         <span class="font-mono text-[11.5px] text-text-muted [overflow-wrap:anywhere]">{{ b.error || 'No result recorded' }}</span>

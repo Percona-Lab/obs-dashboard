@@ -410,6 +410,15 @@ func (s *Service) collectRun(ctx context.Context, lr release.Run, attempt int, p
 		if err != nil {
 			return Run{}, err
 		}
+		if finished {
+			// A job that left no report would otherwise just be missing: the
+			// major would show as passing with fewer builds.
+			all, err := readJobs()
+			if err != nil {
+				return Run{}, err
+			}
+			builds = addNoReportJobs(builds, all)
+		}
 		run.Builds = builds
 		notRun := false
 		for _, b := range builds {
@@ -425,7 +434,7 @@ func (s *Service) collectRun(ctx context.Context, lr release.Run, attempt int, p
 				urls[j.Name] = j.HTMLURL
 			}
 			for i := range run.Builds {
-				if run.Builds[i].NotRun() {
+				if run.Builds[i].NotRun() && run.Builds[i].JobURL == "" {
 					run.Builds[i].JobURL = urls[run.Builds[i].Job]
 				}
 			}
@@ -604,6 +613,10 @@ func buildsOf(files map[string][]byte) ([]Build, error) {
 	}
 	sort.Strings(names)
 	out := []Build{}
+	if len(names) == 0 && job != "" {
+		// The job wrote its name but no report: it died before qa run did.
+		return []Build{noReportBuild(job, "")}, nil
+	}
 	for _, n := range names {
 		var rep reportFile
 		if err := json.Unmarshal(files[n], &rep); err != nil {
@@ -633,6 +646,44 @@ func buildsOf(files map[string][]byte) ([]Build, error) {
 		}
 	}
 	return out, nil
+}
+
+// NoReportError is shown for a QA job that left no report.
+const NoReportError = "The QA job left no report: it failed before or while running its tests."
+
+// noReportBuild stands for a QA job that left no report. The job's name is
+// "OBS QA / <project> / ...": the project says which major it belongs to.
+func noReportBuild(job, jobURL string) Build {
+	project := ""
+	if parts := strings.Split(strings.TrimPrefix(job, JobPrefix), " / "); len(parts) > 0 {
+		project = strings.TrimSpace(parts[0])
+	}
+	return Build{
+		NoReport: true, Job: job, JobURL: jobURL, Project: project, Label: "default",
+		Params: map[string]any{"OBS_PROJECT": project}, Error: NoReportError,
+	}
+}
+
+// addNoReportJobs adds a build for every QA job of a finished run that left
+// no report. Reports name their job (qa-job.txt); with a report that does
+// not, written by an older workflow, jobs cannot be matched and nothing is
+// added.
+func addNoReportJobs(builds []Build, jobs []release.Job) []Build {
+	reported := map[string]bool{}
+	for _, b := range builds {
+		if b.Job == "" {
+			return builds
+		}
+		reported[b.Job] = true
+	}
+	for _, j := range jobs {
+		if !strings.HasPrefix(j.Name, JobPrefix) || j.Status != "completed" || j.Conclusion == "skipped" || reported[j.Name] {
+			continue
+		}
+		reported[j.Name] = true
+		builds = append(builds, noReportBuild(j.Name, j.HTMLURL))
+	}
+	return builds
 }
 
 // shortError is a build's error as one readable line: Jenkins answers errors
