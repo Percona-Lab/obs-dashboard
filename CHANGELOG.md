@@ -16,6 +16,8 @@ new variable or setting belongs under `### Added` or `### Changed`.
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-02
+
 ### Added
 
 - A QA tab shows the results of the PPG nightly QA (`obs-nightly-qa.yml`): per PostgreSQL major the status, failing builds, last run, run time and last five runs, the nightlies running or queued, and every current failure. A signed-in user can mark a failure as known with its ticket and clear the mark; known failures stay marked in the tab. It uses the release GitHub connection, which needs read access to Actions and Contents. The nightly workflow must write `qa-job.txt` into its `qa-report-*` artifacts for build links to point at the job, and `percona_obs qa run --report-json` must write each qa entry's `name` for builds that share a Jenkins job to be told apart.
