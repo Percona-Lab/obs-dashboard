@@ -36,6 +36,9 @@ type Dashboard struct {
 	Failures     []Failure              `json:"failures"` // NEW first, then major descending
 	Details      map[string]MajorDetail `json:"details"`
 	PassingMarks []PassingMark          `json:"passing_marks"`
+	// UnseenMarks match no build of any major's last completed run: their
+	// qa entry was renamed or removed. Listed so they can be cleared.
+	UnseenMarks []PassingMark `json:"unseen_marks"`
 }
 
 type ScheduleDay struct {
@@ -88,7 +91,8 @@ type Failure struct {
 	BuildTitle      string     `json:"build_title"`
 	Project         string     `json:"project"`
 	New             bool       `json:"new"`
-	MarkID          int64      `json:"mark_id"` // 0 when New
+	Markable        bool       `json:"markable"` // false: its report has no entry names, see Build.NoName
+	MarkID          int64      `json:"mark_id"`  // 0 when New
 	Ticket          string     `json:"ticket"`
 	TicketURL       string     `json:"ticket_url"`
 	AllMajors       bool       `json:"all_majors"`
@@ -248,6 +252,7 @@ func Compute(in Input) Dashboard {
 		Failures:     []Failure{},
 		Details:      map[string]MajorDetail{},
 		PassingMarks: []PassingMark{},
+		UnseenMarks:  []PassingMark{},
 	}
 	for _, day := range weekdays {
 		if m, ok := in.Schedule[day]; ok {
@@ -493,7 +498,7 @@ func Compute(in Input) Dashboard {
 			}
 			f := Failure{
 				Major: m, Key: key, Title: Title(b), BuildTitle: Title(b), Project: ProjectOf(b),
-				New: true, FailedPlatforms: []string{}, PlatformCount: len(PlatformsOf(b.Params)),
+				New: true, Markable: !b.NoName, FailedPlatforms: []string{}, PlatformCount: len(PlatformsOf(b.Params)),
 				Since: since, SinceRuns: count, BuildURL: b.BuildURL,
 			}
 			if mark := MatchMark(key, m, in.Marks); mark != nil {
@@ -585,21 +590,24 @@ func Compute(in Input) Dashboard {
 	// majors are in descending order, so a stable sort by "new" is enough
 	sort.SliceStable(d.Failures, func(i, j int) bool { return d.Failures[i].New && !d.Failures[j].New })
 
-	d.PassingMarks = passingMarks(in, majors, completedOf, ticketURL)
+	d.PassingMarks, d.UnseenMarks = passingMarks(in, majors, completedOf, ticketURL)
 	return d
 }
 
 // passingMarks lists the marks that no longer match a failing build: over the
 // last completed run of every major, no build the mark matches failed and at
 // least one passed.
-func passingMarks(in Input, majors []string, completedOf map[string][]majorRun, ticketURL func(string) string) []PassingMark {
+//
+// The second list is the marks that match no build at all there, run or not.
+func passingMarks(in Input, majors []string, completedOf map[string][]majorRun, ticketURL func(string) string) (passing, unseen []PassingMark) {
 	out := []PassingMark{}
+	unseen = []PassingMark{}
 	for _, mark := range in.Marks {
 		one := []store.QAKnownFailure{mark}
 		matches := func(b Build, major string) bool {
 			return MatchMark(KeyOf(b), major, one) != nil
 		}
-		ok, anyPassed := true, false
+		ok, anyPassed, seen := true, false, false
 		minRuns := -1
 		buildTitle := ""
 		for _, m := range majors {
@@ -609,7 +617,11 @@ func passingMarks(in Input, majors []string, completedOf map[string][]majorRun, 
 			}
 			passedHere := false
 			for _, b := range runs[0].builds {
-				if b.NotRun() || !matches(b, m) {
+				if !matches(b, m) {
+					continue
+				}
+				seen = true
+				if b.NotRun() {
 					continue
 				}
 				if b.Failed() {
@@ -646,6 +658,19 @@ func passingMarks(in Input, majors []string, completedOf map[string][]majorRun, 
 				minRuns = count
 			}
 		}
+		if !seen {
+			parts := []string{mark.Pipeline}
+			for _, p := range []string{strings.TrimPrefix(mark.Component, "percona-"), mark.Name, mark.Label} {
+				if p != "" && p != "default" {
+					parts = append(parts, p)
+				}
+			}
+			unseen = append(unseen, PassingMark{
+				MarkID: mark.ID, Ticket: mark.Ticket, TicketURL: ticketURL(mark.Ticket),
+				Title: mark.Title, BuildTitle: strings.Join(parts, " · "), AllMajors: mark.AllMajors,
+			})
+			continue
+		}
 		if !ok || !anyPassed {
 			continue
 		}
@@ -659,5 +684,5 @@ func passingMarks(in Input, majors []string, completedOf map[string][]majorRun, 
 			PassingRuns: minRuns,
 		})
 	}
-	return out
+	return out, unseen
 }

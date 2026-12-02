@@ -158,7 +158,7 @@ func (f *fakeGH) addArtifact(runID, id int64, name string, created time.Time, fi
 
 // reportFiles is the file map of one qa-report artifact.
 func reportFiles(job string, pipeline, project string, combos ...map[string]any) map[string][]byte {
-	raw, _ := json.Marshal(map[string]any{"pipeline": pipeline, "project": project, "combos": combos})
+	raw, _ := json.Marshal(map[string]any{"pipeline": pipeline, "project": project, "name": "", "combos": combos})
 	return map[string][]byte{
 		"qa-report.json": raw,
 		"qa-job.txt":     []byte(job + "\n"),

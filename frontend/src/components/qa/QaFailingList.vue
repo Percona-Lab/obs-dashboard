@@ -59,7 +59,8 @@ function key(f: QaFailure, i: number): string {
 
       <a v-if="safeHref(f.build_url)" data-testid="jenkins" :href="safeHref(f.build_url)" target="_blank" rel="noopener noreferrer" class="text-[11.5px] font-bold text-brand-purple no-underline whitespace-nowrap" :class="variant === 'platform' ? 'ml-auto' : ''">{{ jenkins(f) }}</a>
       <template v-if="signedIn">
-        <button v-if="f.new" data-testid="mark-known" type="button" class="cursor-pointer rounded-[8px] border border-border bg-bg-card-2 px-2.5 py-1 text-[12px] text-text-primary" :class="variant === 'platform' && !safeHref(f.build_url) ? 'ml-auto' : ''" @click="$emit('mark', f)">Mark known</button>
+        <span v-if="f.new && !f.markable" data-testid="mark-later" class="text-[11.5px] text-text-muted" :class="variant === 'platform' && !safeHref(f.build_url) ? 'ml-auto' : ''" title="This run's report has no qa entry names, so this build cannot be told apart from its siblings yet.">Can be marked after the next PG {{ f.major }} nightly</span>
+        <button v-else-if="f.new" data-testid="mark-known" type="button" class="cursor-pointer rounded-[8px] border border-border bg-bg-card-2 px-2.5 py-1 text-[12px] text-text-primary" :class="variant === 'platform' && !safeHref(f.build_url) ? 'ml-auto' : ''" @click="$emit('mark', f)">Mark known</button>
         <button v-else data-testid="clear-mark" type="button" class="cursor-pointer rounded-[8px] border border-border bg-bg-card-2 px-2.5 py-1 text-[12px] text-text-primary" :class="variant === 'platform' && !safeHref(f.build_url) ? 'ml-auto' : ''" @click="$emit('clear', f.mark_id)">Clear</button>
       </template>
 

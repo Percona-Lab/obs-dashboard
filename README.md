@@ -159,7 +159,13 @@ that did not run links to the workflow run instead of its job. The reports
 must also carry each qa entry's `name` (written by `percona_obs qa run
 --report-json`): it is what tells apart entries that share a Jenkins job, such
 as the ubi8, ubi9 and ubi10 container lanes. Without it those builds count as
-one, and a mark on one covers the others.
+one, and a mark on one covers the others. A failure from a report written
+before entry names cannot be marked: the tab says when it can be.
+
+A mark follows the entry's name. Renaming or removing a `qa:` entry in
+obs-packaging starts its "failing since" count again and leaves its mark
+matching nothing; such marks are listed under "Known, not seen in recent
+runs", where they can be cleared.
 
 Jenkins is optional. When it is configured, the tab adds build durations, the
 platforms that failed and the slowest build. Without it, those values are

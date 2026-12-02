@@ -238,3 +238,56 @@ func TestWarningsDoNotCarryErrorText(t *testing.T) {
 		}
 	}
 }
+
+func TestFailureFromReportWithoutEntryNamesCannotBeMarked(t *testing.T) {
+	// A report written before entry names: no "name" at all. An unnamed entry
+	// in a newer report has "name": "" and stays markable.
+	old, err := buildsOf(map[string][]byte{"qa-report.json": []byte(
+		`{"pipeline": "p", "project": "ppg:staging:18", "combos": [{"label": "", "result": "FAILURE", "params": {"VERSION": "18.0"}}]}`)})
+	if err != nil || len(old) != 1 || !old[0].NoName {
+		t.Fatalf("old report: %+v, err %v", old, err)
+	}
+	for _, body := range []string{
+		`{"pipeline": "p", "project": "x", "name": "", "combos": [{"label": "", "result": "FAILURE", "params": {}}]}`,
+		`{"pipeline": "p", "project": "x", "combos": [{"label": "", "name": "ubi9", "result": "FAILURE", "params": {}}]}`,
+	} {
+		if b, _ := buildsOf(map[string][]byte{"r.json": []byte(body)}); len(b) != 1 || b[0].NoName {
+			t.Errorf("%s: %+v", body, b)
+		}
+	}
+
+	gh := newFakeGH()
+	gh.runs = append(gh.runs, ghRun(1, "completed", "success", "schedule", 28))
+	gh.addArtifact(1, 10, "qa-report-0", day(28, 3), map[string][]byte{"qa-report.json": []byte(
+		`{"pipeline": "p", "project": "ppg:staging:18", "combos": [{"label": "", "result": "FAILURE", "params": {"VERSION": "18.0"}}]}`)})
+	s, db := newTestService(t, gh, nil)
+	mustRefresh(t, s)
+	f := mustDashboard(t, s).Failures
+	if len(f) != 1 || f[0].Markable {
+		t.Fatalf("failures = %+v", f)
+	}
+	err = s.Mark("a@x.com", MarkRequest{Key: f[0].Key, Major: f[0].Major, Ticket: "PG-1"})
+	if !errors.Is(err, ErrBadMark) || markCount(t, db) != 0 {
+		t.Fatalf("err = %v, marks = %d", err, markCount(t, db))
+	}
+}
+
+func TestMarksThatMatchNoBuildAreListedAsUnseen(t *testing.T) {
+	now := ubi("ubi9", "FAILURE", "18.1")
+	renamed := ubi("ubi9-old", "FAILURE", "18.1") // the entry's name before a rename
+	notRun := ubi("ubi10", "FAILURE", "18.1")
+	notRun.Result = nil
+	marks := []store.QAKnownFailure{
+		markOf(1, now, "PG-1", false),
+		markOf(2, renamed, "PG-2", false),
+		markOf(3, notRun, "PG-3", false), // matched, though the build did not run
+	}
+	d := compute([]Run{crun(1, 9, now, notRun)}, marks, nil, nil)
+	if len(d.UnseenMarks) != 1 || d.UnseenMarks[0].MarkID != 2 || d.UnseenMarks[0].Ticket != "PG-2" ||
+		d.UnseenMarks[0].BuildTitle != "docker-component-parallel · pgbackrest · ubi9-old" {
+		t.Fatalf("unseen = %+v", d.UnseenMarks)
+	}
+	if len(d.PassingMarks) != 0 {
+		t.Errorf("passing = %+v", d.PassingMarks)
+	}
+}

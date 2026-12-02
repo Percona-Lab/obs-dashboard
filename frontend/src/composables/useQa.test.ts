@@ -5,7 +5,7 @@ import { useQa, resetQaForTests, qaTabFallback } from './useQa'
 import { useAuth, resetAuthForTests } from './useAuth'
 import type { QaMarkRequest } from '../types/qa'
 
-const dash = { enabled: true, generated_at: '2026-11-30T00:00:00Z', refreshed_at: null, schedule: [], warnings: [], active: [], majors: [], failures: [], details: {}, passing_marks: [] }
+const dash = { enabled: true, generated_at: '2026-11-30T00:00:00Z', refreshed_at: null, schedule: [], warnings: [], active: [], majors: [], failures: [], details: {}, passing_marks: [], unseen_marks: [] }
 const json = (b: unknown, status = 200) => new Response(JSON.stringify(b), { status })
 const req: QaMarkRequest = {
   key: { pipeline: 'p', project: 'x', component: 'c', name: '', label: 'l', old_major: '' },

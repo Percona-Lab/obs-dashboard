@@ -10,6 +10,7 @@ export const failure = (o: Partial<QaFailure> = {}): QaFailure => ({
   mark_id: 0,
   ticket: '',
   ticket_url: '',
+  markable: true,
   all_majors: false,
   failed_platforms: ['rocky-9', 'debian-12'],
   platform_count: 8,
@@ -94,5 +95,6 @@ export const dashboard = (o: Partial<QaDashboard> = {}): QaDashboard => ({
   failures: [failure()],
   details: { '16': detail() },
   passing_marks: [],
+  unseen_marks: [],
   ...o,
 })

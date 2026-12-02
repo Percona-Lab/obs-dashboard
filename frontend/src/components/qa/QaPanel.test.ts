@@ -93,6 +93,17 @@ describe('QaPanel', () => {
     expect(mount(QaPanel, { props: { major: '' } }).find('[data-testid="qa-load-error"]').exists()).toBe(false)
   })
 
+  it('lists marks that match no build, with Clear for signed-in users', async () => {
+    setData(dashboard())
+    expect(mount(QaPanel, { props: { major: '' } }).text()).not.toContain('not seen in recent runs')
+    setData(dashboard({ unseen_marks: [{ mark_id: 5, ticket: 'PG-7', ticket_url: 'https://jira.example/PG-7', title: 'old name', build_title: 'p · ubi9-old', all_majors: true, passing_runs: 0 }] }))
+    const w = mount(QaPanel, { props: { major: '' } })
+    const row = w.get('[data-testid="unseen-mark"]')
+    expect(w.text()).toContain('Known, not seen in recent runs')
+    expect(row.text()).toContain('old name')
+    expect(row.text()).toContain('p · ubi9-old · all majors')
+  })
+
   it('hides the passing-marks section when empty and shows it when not', () => {
     setData(dashboard())
     expect(mount(QaPanel, { props: { major: '' } }).text()).not.toContain('Known, passing now')

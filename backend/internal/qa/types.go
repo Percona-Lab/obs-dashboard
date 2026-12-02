@@ -26,10 +26,14 @@ const (
 
 // Build is one Jenkins build reported by a QA run.
 type Build struct {
-	Pipeline string         `json:"pipeline"`
-	Project  string         `json:"project"`
-	Package  string         `json:"package"`
-	Name     string         `json:"name"`  // the qa entry's name, "" if unnamed or an older report
+	Pipeline string `json:"pipeline"`
+	Project  string `json:"project"`
+	Package  string `json:"package"`
+	Name     string `json:"name"` // the qa entry's name, "" if unnamed or an older report
+	// NoName: the report was written before reports carried entry names, so
+	// Name says nothing. Such a build's key changes once its entry is named
+	// in a later report: it cannot be marked.
+	NoName   bool           `json:"no_name,omitempty"`
 	Label    string         `json:"label"` // "default" when the report has none
 	Params   map[string]any `json:"params"`
 	Result   *string        `json:"result"` // nil: did not run

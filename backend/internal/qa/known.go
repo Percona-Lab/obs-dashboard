@@ -66,6 +66,17 @@ func (s *Service) Mark(email string, req MarkRequest) error {
 	}
 	k := req.Key
 	major := req.Major
+	// A failure whose report has no entry names cannot be marked: its key
+	// changes with the next report, and until then covers its siblings.
+	d, err := s.Dashboard()
+	if err != nil {
+		return err
+	}
+	for _, f := range d.Failures {
+		if f.Key == k && f.Major == major && !f.Markable {
+			return ErrBadMark
+		}
+	}
 	if req.AllMajors {
 		k.Project = WildcardProject(k.Project, req.Major)
 		k.OldMajor = ""

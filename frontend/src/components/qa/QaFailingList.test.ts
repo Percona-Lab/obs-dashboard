@@ -22,6 +22,12 @@ describe('QaFailingList', () => {
     expect(k.text()).not.toContain('Mark known')
   })
 
+  it('does not offer Mark known for a failure that cannot be marked yet', () => {
+    const w = mount_([failure({ markable: false })], true)
+    expect(w.find('[data-testid="mark-known"]').exists()).toBe(false)
+    expect(w.get('[data-testid="mark-later"]').text()).toContain('after the next PG 16 nightly')
+  })
+
   it('emits mark and clear', async () => {
     const w = mount_([failure(), known], true)
     await w.get('[data-testid="mark-known"]').trigger('click')

@@ -230,6 +230,15 @@ file and the majors found in the stored runs. *(my call)*
     matches that major; that is accepted. *(my call)*
   - When both a this-major mark and an all-majors mark match a build, the
     this-major mark is the one shown.
+- A failure whose report has no `name` field at all (written before the tool
+  change; an unnamed entry in a newer report has an empty one) cannot be
+  marked, in the tab or through the API: its key changes with the next
+  report, and until then it shares the key with its siblings. The row says it
+  can be marked after that major's next nightly. *(added after review)*
+- A mark that matches no build in any major's last completed run is listed
+  under "Known, not seen in recent runs" with Clear: its qa entry was renamed
+  or removed. Renaming an entry also restarts "failing since". *(added after
+  review: such a mark was shown nowhere and could not be cleared.)*
 - Any signed-in user may mark, and may clear anyone's mark. There are no roles,
   as elsewhere in the dashboard.
 - Marking a build that already has a mark of the same scope replaces its ticket

@@ -511,14 +511,14 @@ func (s *Service) linkAllowed(raw string) bool {
 }
 
 type reportFile struct {
-	Pipeline string `json:"pipeline"`
-	Project  string `json:"project"`
-	Package  string `json:"package"`
-	Name     string `json:"name"`
+	Pipeline string  `json:"pipeline"`
+	Project  string  `json:"project"`
+	Package  string  `json:"package"`
+	Name     *string `json:"name"` // absent in reports written before entry names
 	Combos   []struct {
 		Label    string         `json:"label"`
 		Package  string         `json:"package"`
-		Name     string         `json:"name"`
+		Name     *string        `json:"name"`
 		Params   map[string]any `json:"params"`
 		Result   *string        `json:"result"`
 		BuildURL string         `json:"build_url"`
@@ -612,14 +612,19 @@ func buildsOf(files map[string][]byte) ([]Build, error) {
 		for _, c := range rep.Combos {
 			b := Build{
 				Pipeline: rep.Pipeline, Project: rep.Project, Package: c.Package,
-				Name: c.Name, Label: c.Label, Params: trimParams(c.Params), Result: c.Result,
+				Label: c.Label, Params: trimParams(c.Params), Result: c.Result,
 				BuildURL: c.BuildURL, Error: shortError(c.Error), Job: job,
 			}
 			if b.Package == "" {
 				b.Package = rep.Package
 			}
-			if b.Name == "" {
-				b.Name = rep.Name
+			switch {
+			case c.Name != nil && *c.Name != "":
+				b.Name = *c.Name
+			case rep.Name != nil:
+				b.Name = *rep.Name
+			case c.Name == nil:
+				b.NoName = true
 			}
 			if b.Label == "" {
 				b.Label = "default"

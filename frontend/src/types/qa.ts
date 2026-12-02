@@ -73,6 +73,7 @@ export interface QaFailure {
   build_title: string
   project: string
   new: boolean
+  markable: boolean // false: its report predates qa entry names, so its key is not final
   mark_id: number
   ticket: string
   ticket_url: string
@@ -146,6 +147,7 @@ export interface QaDashboard {
   failures: QaFailure[]
   details: Record<string, QaMajorDetail>
   passing_marks: QaPassingMark[]
+  unseen_marks: QaPassingMark[] // match no build of the latest runs; passing_runs is 0
 }
 
 export interface QaMarkRequest {
