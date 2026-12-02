@@ -171,7 +171,8 @@ PG-2857  Flaky testcase in PGSM testsuite                    passing for 3 runs 
   - "Not run (N)": builds Jenkins never ran, with their error and a link to
     the GitHub job.
 - **Warnings**: problems that do not stop a refresh (GitHub unreadable,
-  schedule unreadable, Jenkins refused) show as a line at the top.
+  schedule unreadable, Jenkins refused) show as a line at the top. The page
+  is public, so a warning says what failed; the error itself is only logged.
 
 The rules behind these come from the PR's `collect.py` at commit `161f5ef`
 (`build_dashboard()`, `collect_runs()`, the `Jenkins` class). That commit is
@@ -181,8 +182,17 @@ changes to the PR are not tracked. The rules stay the same:
 - A build belongs to the major it tests; an upgrade counts toward the major it
   upgrades into.
 - "The same build" across runs is identified by Jenkins job, OBS project,
-  component, combo label and, for upgrades, the old major. This is the **build
-  key**.
+  component, qa entry name, combo label and, for upgrades, the old major. This
+  is the **build key**. The entry name is the `name:` of the `qa:` entry in
+  obs-packaging, written into the report by `percona_obs qa run`: entries of
+  one block that share a job (the ubi8/ubi9/ubi10 container lanes, the pg_tde
+  upgrade types) have the same label and differ only by it. The tool rejects
+  two entries with the same name, so the key is unique within a run. *(Changed
+  after review: without the name, a third or more of the builds of a real run
+  shared a key with a sibling. The PR's `build_key` has the same gap. Reports
+  written before the tool change have an empty name.)*
+- For a cross-major upgrade with no `FROM_VERSION`, the old major is read
+  from `FROM_OBS_PROJECT`.
 - Only a job's final result counts: a re-run job's report replaces the failed
   attempt's. A re-run nightly keeps its first attempt's date and run time.
 - A scheduled night that ran no build shows in the history as skipped (the run
@@ -207,12 +217,16 @@ file and the majors found in the stored runs. *(my call)*
 - A NEW failure row has **Mark known** for signed-in users: ticket (required),
   short title, and scope: this major only, or all majors.
 - A mark is stored as the parts of the build key, in separate columns: Jenkins
-  job, OBS project, component, combo label, old major.
-  - **This major only**: all five parts must equal the build's.
+  job, OBS project, component, entry name, combo label, old major. A
+  this-major mark also stores its major.
+  - **This major only**: all six parts must equal the build's, and the build
+    must be of the mark's major. A project that serves every major
+    (`ppg:staging:common:tools:containers`) has no major in its name, so
+    without the stored major the mark would cover every major.
   - **All majors**: the major segment of the project is stored as `*`
     (`ppg:staging:16:tde` becomes `ppg:staging:*:tde`) and matches any major
-    there; the old major is stored empty and not compared. Job, component and
-    label must be equal. A label that itself names a major (`pg17-…`) only
+    there; the old major is stored empty and not compared. Job, component,
+    entry name and label must be equal. A label that itself names a major (`pg17-…`) only
     matches that major; that is accepted. *(my call)*
   - When both a this-major mark and an all-majors mark match a build, the
     this-major mark is the one shown.
@@ -287,14 +301,16 @@ A new package `internal/qa`:
 Added to the `schema` const, one store file per table:
 
 - `qa_runs`: run id, attempt, event, conclusion, started, finished, URL, and
-  the run's builds as JSON. Only finished runs.
+  the run's builds as JSON. Only finished runs. A build keeps only the Jenkins
+  parameters the dashboard reads: the full set is several KB per build.
 - `qa_jenkins_builds`: build URL, duration, failed platforms (JSON, nullable
   for unknown), missing flag.
-- `qa_known_failures`: id, job, project, component, label, old major, an
-  all-majors flag, ticket, title, marked by, marked at. Unique on the five key
-  parts plus the flag. *(the flag was added while planning: a project with no
+- `qa_known_failures`: id, job, project, component, entry name, label, old
+  major, major (empty for all majors), an all-majors flag, ticket, title,
+  marked by, marked at. Unique on the six key parts, the major and the flag. *(the flag was added while planning: a project with no
   major segment has no `*` to tell the two scopes apart.)*
-- `qa_audit`: when, who, action (mark / clear), the five key parts, ticket.
+- `qa_audit`: when, who, action (mark / clear), the six key parts, major,
+  ticket. Written in the same transaction as the mark or its removal.
 
 Runs are kept for 90 days; Jenkins rows go when no stored run refers to them.
 *(my call)* Each refresh lists only the newest 40 runs and nothing older is
@@ -355,3 +371,6 @@ this the token would go to whatever URL a report names.)*
 
 In obs-packaging, PR #241 shrinks to the workflow change (`qa-job.txt`); its
 `tools/qa-dashboard` and `qa-known-failures.yaml` are not needed.
+`percona_obs qa run --report-json` must write the entry `name` before marks
+are created: a mark made on a report without it has an empty name and stops
+matching once the name appears.

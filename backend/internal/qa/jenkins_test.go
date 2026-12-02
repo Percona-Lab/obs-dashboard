@@ -204,6 +204,11 @@ func TestJenkinsOwns(t *testing.T) {
 		{"", "https://ci.example.com/jenkins/job/x/", false},
 		{"https://ci.example.com", "https://ci.example.com/job/x/1/", true},
 		{"http://localhost:8080/", "http://localhost:8080/job/x/1/", true},
+		// a default port, written or not, is the same host
+		{j.BaseURL, "https://ci.example.com:443/jenkins/job/x/1/", true},
+		{"https://ci.example.com:443/jenkins/", "https://ci.example.com/jenkins/job/x/1/", true},
+		{"http://ci.example.com/", "http://ci.example.com:80/job/x/1/", true},
+		{"http://ci.example.com/", "http://ci.example.com:443/job/x/1/", false},
 	}
 	for _, c := range cases {
 		if got := (&Jenkins{BaseURL: c.base}).Owns(c.url); got != c.want {

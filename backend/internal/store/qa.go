@@ -198,36 +198,57 @@ func PruneQAJenkinsBuilds(db *sql.DB, keep map[string]bool) error {
 }
 
 // QAKnownFailure marks one failing test (by key and scope) with a ticket.
+// Major is the PostgreSQL major a this-major mark covers; it is "" for an
+// all-majors mark.
 type QAKnownFailure struct {
-	ID                                            int64
-	Pipeline, Project, Component, Label, OldMajor string
-	AllMajors                                     bool
-	Ticket, Title, MarkedBy                       string
-	MarkedAt                                      time.Time
+	ID                                                         int64
+	Pipeline, Project, Component, Name, Label, OldMajor, Major string
+	AllMajors                                                  bool
+	Ticket, Title, MarkedBy                                    string
+	MarkedAt                                                   time.Time
+}
+
+func (k QAKnownFailure) audit(action, email string, at time.Time) QAAudit {
+	return QAAudit{
+		At: at, Email: email, Action: action,
+		Pipeline: k.Pipeline, Project: k.Project, Component: k.Component, Name: k.Name,
+		Label: k.Label, OldMajor: k.OldMajor, Major: k.Major, AllMajors: k.AllMajors, Ticket: k.Ticket,
+	}
 }
 
 // UpsertQAKnownFailure inserts the mark, or updates the ticket, title and
-// marker of the existing mark with the same key and scope.
+// marker of the existing mark with the same key and scope. The audit row is
+// written in the same transaction.
 func UpsertQAKnownFailure(db *sql.DB, k QAKnownFailure) error {
-	_, err := db.Exec(`
+	tx, err := db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if _, err := tx.Exec(`
 		INSERT INTO qa_known_failures
-			(pipeline, project, component, label, old_major, all_majors, ticket, title, marked_by, marked_at)
-		VALUES (?,?,?,?,?,?,?,?,?,?)
-		ON CONFLICT(pipeline, project, component, label, old_major, all_majors) DO UPDATE SET
+			(pipeline, project, component, name, label, old_major, major, all_majors, ticket, title, marked_by, marked_at)
+		VALUES (?,?,?,?,?,?,?,?,?,?,?,?)
+		ON CONFLICT(pipeline, project, component, name, label, old_major, major, all_majors) DO UPDATE SET
 			ticket = excluded.ticket, title = excluded.title,
 			marked_by = excluded.marked_by, marked_at = excluded.marked_at`,
-		k.Pipeline, k.Project, k.Component, k.Label, k.OldMajor, k.AllMajors,
-		k.Ticket, k.Title, k.MarkedBy, qaTime(k.MarkedAt))
-	return err
+		k.Pipeline, k.Project, k.Component, k.Name, k.Label, k.OldMajor, k.Major, k.AllMajors,
+		k.Ticket, k.Title, k.MarkedBy, qaTime(k.MarkedAt)); err != nil {
+		return err
+	}
+	if err := addQAAudit(tx, k.audit("mark", k.MarkedBy, k.MarkedAt)); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
-const qaKnownFailureCols = `id, pipeline, project, component, label, old_major, all_majors, ticket, title, marked_by, marked_at`
+const qaKnownFailureCols = `id, pipeline, project, component, name, label, old_major, major, all_majors, ticket, title, marked_by, marked_at`
 
 func scanQAKnownFailure(s interface{ Scan(...any) error }) (QAKnownFailure, error) {
 	var k QAKnownFailure
 	var at string
-	if err := s.Scan(&k.ID, &k.Pipeline, &k.Project, &k.Component, &k.Label, &k.OldMajor,
-		&k.AllMajors, &k.Ticket, &k.Title, &k.MarkedBy, &at); err != nil {
+	if err := s.Scan(&k.ID, &k.Pipeline, &k.Project, &k.Component, &k.Name, &k.Label, &k.OldMajor,
+		&k.Major, &k.AllMajors, &k.Ticket, &k.Title, &k.MarkedBy, &at); err != nil {
 		return k, err
 	}
 	t, err := parseQATime(at)
@@ -253,9 +274,10 @@ func QAKnownFailures(db *sql.DB) ([]QAKnownFailure, error) {
 	return out, rows.Err()
 }
 
-// DeleteQAKnownFailure removes the mark and returns the deleted row, or
-// sql.ErrNoRows when there is no mark with that id.
-func DeleteQAKnownFailure(db *sql.DB, id int64) (QAKnownFailure, error) {
+// DeleteQAKnownFailure removes the mark, audits the removal in the same
+// transaction, and returns the deleted row, or sql.ErrNoRows when there is
+// no mark with that id.
+func DeleteQAKnownFailure(db *sql.DB, id int64, email string, at time.Time) (QAKnownFailure, error) {
 	tx, err := db.Begin()
 	if err != nil {
 		return QAKnownFailure{}, err
@@ -268,24 +290,26 @@ func DeleteQAKnownFailure(db *sql.DB, id int64) (QAKnownFailure, error) {
 	if _, err := tx.Exec(`DELETE FROM qa_known_failures WHERE id = ?`, id); err != nil {
 		return QAKnownFailure{}, err
 	}
+	if err := addQAAudit(tx, k.audit("clear", email, at)); err != nil {
+		return QAKnownFailure{}, err
+	}
 	return k, tx.Commit()
 }
 
 // QAAudit is one row of the QA audit log.
 type QAAudit struct {
-	At                                            time.Time
-	Email, Action                                 string // Action: "mark" | "clear"
-	Pipeline, Project, Component, Label, OldMajor string
-	AllMajors                                     bool
-	Ticket                                        string
+	At                                                         time.Time
+	Email, Action                                              string // Action: "mark" | "clear"
+	Pipeline, Project, Component, Name, Label, OldMajor, Major string
+	AllMajors                                                  bool
+	Ticket                                                     string
 }
 
-// AddQAAudit appends a row to the QA audit log.
-func AddQAAudit(db *sql.DB, a QAAudit) error {
-	_, err := db.Exec(`
-		INSERT INTO qa_audit (at, email, action, pipeline, project, component, label, old_major, all_majors, ticket)
-		VALUES (?,?,?,?,?,?,?,?,?,?)`,
-		qaTime(a.At), a.Email, a.Action, a.Pipeline, a.Project, a.Component, a.Label,
-		a.OldMajor, a.AllMajors, a.Ticket)
+func addQAAudit(tx *sql.Tx, a QAAudit) error {
+	_, err := tx.Exec(`
+		INSERT INTO qa_audit (at, email, action, pipeline, project, component, name, label, old_major, major, all_majors, ticket)
+		VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`,
+		qaTime(a.At), a.Email, a.Action, a.Pipeline, a.Project, a.Component, a.Name, a.Label,
+		a.OldMajor, a.Major, a.AllMajors, a.Ticket)
 	return err
 }

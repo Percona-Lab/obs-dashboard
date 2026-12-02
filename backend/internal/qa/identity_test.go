@@ -217,8 +217,12 @@ func TestMatchMark(t *testing.T) {
 		return Key{Pipeline: "ppg-multiOS-parallel", Project: project, Component: "pg_tde", Label: "default", OldMajor: oldMajor}
 	}
 	mark := func(id int64, k Key, all bool) store.QAKnownFailure {
-		return store.QAKnownFailure{ID: id, Pipeline: k.Pipeline, Project: k.Project, Component: k.Component,
-			Label: k.Label, OldMajor: k.OldMajor, AllMajors: all}
+		m := store.QAKnownFailure{ID: id, Pipeline: k.Pipeline, Project: k.Project, Component: k.Component,
+			Name: k.Name, Label: k.Label, OldMajor: k.OldMajor, AllMajors: all}
+		if !all {
+			m.Major = "16"
+		}
+		return m
 	}
 
 	this := mark(1, key("ppg:staging:16", ""), false)
@@ -232,6 +236,7 @@ func TestMatchMark(t *testing.T) {
 		"label":     func() Key { k := key("ppg:staging:16", ""); k.Label = "x"; return k }(),
 		"component": func() Key { k := key("ppg:staging:16", ""); k.Component = "x"; return k }(),
 		"pipeline":  func() Key { k := key("ppg:staging:16", ""); k.Pipeline = "x"; return k }(),
+		"name":      func() Key { k := key("ppg:staging:16", ""); k.Name = "ubi9"; return k }(),
 	} {
 		if got := MatchMark(k, "16", []store.QAKnownFailure{this}); got != nil {
 			t.Errorf("this-major mark must not match a different %s", name)

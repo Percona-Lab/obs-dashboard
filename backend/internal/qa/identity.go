@@ -12,6 +12,7 @@ import (
 var (
 	majorVersionRE    = regexp.MustCompile(`^(?:ppg-|psp-)?(\d{2})(?:\.|$)`)
 	oldMajorVersionRE = regexp.MustCompile(`^(?:ppg-)?(\d{2})(?:\.|$)`)
+	fromProjectRE     = regexp.MustCompile(`:ppg:[a-z]+:(\d{2})(?::|$)`)
 	stagingProjectRE  = regexp.MustCompile(`:staging:(\d{2})(?::|$)`)
 	labelMajorRE      = regexp.MustCompile(`pg-?(\d{2})\b`)
 	ppgProjectRE      = regexp.MustCompile(`(?:^|:)(ppg:.+)$`)
@@ -52,6 +53,10 @@ func OldMajorOf(params map[string]any) string {
 		if m := oldMajorVersionRE.FindStringSubmatch(param(params, key)); m != nil {
 			return m[1]
 		}
+	}
+	// A cross-major upgrade names the project it upgrades from instead.
+	if m := fromProjectRE.FindStringSubmatch(":" + param(params, "FROM_OBS_PROJECT")); m != nil {
+		return m[1]
 	}
 	return ""
 }
@@ -114,9 +119,23 @@ func KeyOf(b Build) Key {
 		Pipeline:  b.Pipeline,
 		Project:   ProjectOf(b),
 		Component: ComponentOf(b),
+		Name:      b.Name,
 		Label:     labelOrDefault(b),
 		OldMajor:  OldMajorOf(b.Params),
 	}
+}
+
+// entryNote is the qa entry's name when it says something the rest of the
+// title doesn't: sibling entries (ubi8, pg_tde-upgrade-tde-only) get it, an
+// entry named after its package, component or pipeline doesn't.
+func entryNote(b Build) string {
+	n := strings.TrimPrefix(b.Name, b.Package+".")
+	component := strings.TrimPrefix(ComponentOf(b), "percona-")
+	switch n {
+	case "", b.Pipeline, b.Package, component, param(b.Params, "PRODUCT"):
+		return ""
+	}
+	return n
 }
 
 // Title is a human-readable name for the build.
@@ -124,6 +143,9 @@ func Title(b Build) string {
 	parts := []string{b.Pipeline}
 	if c := strings.TrimPrefix(ComponentOf(b), "percona-"); c != "" {
 		parts = append(parts, c)
+	}
+	if n := entryNote(b); n != "" {
+		parts = append(parts, n)
 	}
 	oldMajor := OldMajorOf(b.Params)
 	newMajor := MajorOf(b.Params, b.Label)
@@ -195,20 +217,21 @@ func WildcardProject(project, major string) string {
 }
 
 // MatchMark returns the known-failure mark covering the build key, or nil.
-// A this-major mark matches on all five key parts. An all-majors mark
-// matches when the key's project, with its major replaced by "*", equals the
-// mark's, and ignores the old major. A this-major mark wins over an
-// all-majors one.
+// A this-major mark matches on every key part and on the major, so a mark on
+// a project that serves every major stays on the major it was made for. An
+// all-majors mark matches when the key's project, with its major replaced by
+// "*", equals the mark's, and ignores the old major. A this-major mark wins
+// over an all-majors one.
 func MatchMark(k Key, major string, marks []store.QAKnownFailure) *store.QAKnownFailure {
 	var wild *store.QAKnownFailure
 	wp := WildcardProject(k.Project, major)
 	for i := range marks {
 		m := &marks[i]
-		if m.Pipeline != k.Pipeline || m.Component != k.Component || m.Label != k.Label {
+		if m.Pipeline != k.Pipeline || m.Component != k.Component || m.Name != k.Name || m.Label != k.Label {
 			continue
 		}
 		if !m.AllMajors {
-			if m.Project == k.Project && m.OldMajor == k.OldMajor {
+			if m.Project == k.Project && m.OldMajor == k.OldMajor && m.Major == major {
 				return m
 			}
 		} else if wild == nil && m.Project == wp {

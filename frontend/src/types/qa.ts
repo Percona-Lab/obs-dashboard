@@ -4,6 +4,7 @@ export interface QaKey {
   pipeline: string
   project: string
   component: string
+  name: string // the qa entry's name: tells sibling entries of one pipeline apart
   label: string
   old_major: string
 }

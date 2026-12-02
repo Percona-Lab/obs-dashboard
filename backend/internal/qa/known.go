@@ -47,7 +47,7 @@ func (r MarkRequest) validate() (string, error) {
 		!majorRE.MatchString(r.Major), len(r.Major) > maxMajorLen:
 		return "", ErrBadMark
 	}
-	for _, p := range []string{k.Pipeline, k.Project, k.Component, k.Label, k.OldMajor} {
+	for _, p := range []string{k.Pipeline, k.Project, k.Component, k.Name, k.Label, k.OldMajor} {
 		if utf8.RuneCountInString(p) > maxKeyPart {
 			return "", ErrBadMark
 		}
@@ -56,44 +56,35 @@ func (r MarkRequest) validate() (string, error) {
 }
 
 // Mark records the failure as known under the ticket and audits it. Marking
-// the same key and scope again replaces the earlier ticket.
+// the same key and scope again replaces the earlier ticket. A this-major mark
+// covers the build on req.Major only, also when its project serves every
+// major.
 func (s *Service) Mark(email string, req MarkRequest) error {
 	title, err := req.validate()
 	if err != nil {
 		return err
 	}
 	k := req.Key
+	major := req.Major
 	if req.AllMajors {
 		k.Project = WildcardProject(k.Project, req.Major)
 		k.OldMajor = ""
+		major = ""
 	}
-	now := s.now()
-	if err := store.UpsertQAKnownFailure(s.opts.DB, store.QAKnownFailure{
-		Pipeline: k.Pipeline, Project: k.Project, Component: k.Component, Label: k.Label,
-		OldMajor: k.OldMajor, AllMajors: req.AllMajors,
-		Ticket: req.Ticket, Title: title, MarkedBy: email, MarkedAt: now,
-	}); err != nil {
-		return err
-	}
-	return store.AddQAAudit(s.opts.DB, store.QAAudit{
-		At: now, Email: email, Action: "mark",
-		Pipeline: k.Pipeline, Project: k.Project, Component: k.Component, Label: k.Label,
-		OldMajor: k.OldMajor, AllMajors: req.AllMajors, Ticket: req.Ticket,
+	defer s.invalidate()
+	return store.UpsertQAKnownFailure(s.opts.DB, store.QAKnownFailure{
+		Pipeline: k.Pipeline, Project: k.Project, Component: k.Component, Name: k.Name,
+		Label: k.Label, OldMajor: k.OldMajor, Major: major, AllMajors: req.AllMajors,
+		Ticket: req.Ticket, Title: title, MarkedBy: email, MarkedAt: s.now(),
 	})
 }
 
 // Clear deletes the mark and audits it; ErrNoMark when there is none.
 func (s *Service) Clear(email string, id int64) error {
-	m, err := store.DeleteQAKnownFailure(s.opts.DB, id)
+	defer s.invalidate()
+	_, err := store.DeleteQAKnownFailure(s.opts.DB, id, email, s.now())
 	if errors.Is(err, sql.ErrNoRows) {
 		return ErrNoMark
 	}
-	if err != nil {
-		return err
-	}
-	return store.AddQAAudit(s.opts.DB, store.QAAudit{
-		At: s.now(), Email: email, Action: "clear",
-		Pipeline: m.Pipeline, Project: m.Project, Component: m.Component, Label: m.Label,
-		OldMajor: m.OldMajor, AllMajors: m.AllMajors, Ticket: m.Ticket,
-	})
+	return err
 }

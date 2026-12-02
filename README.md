@@ -155,7 +155,11 @@ The tab uses the release GitHub connection described above, so it is shown
 when that connection is configured. The credentials need read access to
 Actions and Contents. The nightly workflow must write each job's name into a
 `qa-job.txt` file in its `qa-report-*` artifacts. Without that file, a build
-that did not run links to the workflow run instead of its job.
+that did not run links to the workflow run instead of its job. The reports
+must also carry each qa entry's `name` (written by `percona_obs qa run
+--report-json`): it is what tells apart entries that share a Jenkins job, such
+as the ubi8, ubi9 and ubi10 container lanes. Without it those builds count as
+one, and a mark on one covers the others.
 
 Jenkins is optional. When it is configured, the tab adds build durations, the
 platforms that failed and the slowest build. Without it, those values are

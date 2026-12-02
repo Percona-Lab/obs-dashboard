@@ -71,7 +71,7 @@ func TestMarkThisMajorStoresKeyAsIs(t *testing.T) {
 		t.Fatal(err)
 	}
 	m, _ := store.QAKnownFailures(db)
-	if len(m) != 1 || m[0].Project != "ppg:staging:16:tde" || m[0].OldMajor != "15" || m[0].AllMajors ||
+	if len(m) != 1 || m[0].Project != "ppg:staging:16:tde" || m[0].OldMajor != "15" || m[0].Major != "16" || m[0].AllMajors ||
 		m[0].Pipeline != "pkg" || m[0].Component != "pg_tde" || m[0].Label != "pg16 tde" || m[0].Ticket != "PG-123" {
 		t.Errorf("mark = %+v", m)
 	}

@@ -2,7 +2,7 @@ import type { QaActiveRun, QaDashboard, QaFailure, QaMajorDetail, QaMajorRow } f
 
 export const failure = (o: Partial<QaFailure> = {}): QaFailure => ({
   major: '16',
-  key: { pipeline: 'ppg-qa', project: 'ppg:staging:16', component: 'pg_repack', label: 'rocky-9', old_major: '' },
+  key: { pipeline: 'ppg-qa', project: 'ppg:staging:16', component: 'pg_repack', name: '', label: 'rocky-9', old_major: '' },
   title: 'pg_repack-parallel · rocky-9',
   build_title: 'pg_repack-parallel · rocky-9',
   project: 'ppg:staging:16',

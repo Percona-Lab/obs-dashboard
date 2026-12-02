@@ -6,7 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"log"
+	"log/slog"
 	"net/url"
 	"sort"
 	"strings"
@@ -59,6 +59,19 @@ type Service struct {
 	schedule   map[string]string
 	warnings   []string
 	lastOK     time.Time
+	// cached: the computed dashboard, nil after anything it is made from
+	// changed. gen counts those changes, so a dashboard computed from older
+	// data is not cached.
+	cached *Dashboard
+	gen    uint64
+}
+
+// invalidate drops the cached dashboard.
+func (s *Service) invalidate() {
+	s.mu.Lock()
+	s.cached = nil
+	s.gen++
+	s.mu.Unlock()
 }
 
 func NewService(o Options) *Service {
@@ -83,7 +96,7 @@ func (s *Service) jenkinsOn() bool { return s.opts.Jenkins != nil && s.opts.Jenk
 func (s *Service) Run(ctx context.Context) {
 	for {
 		if err := s.Refresh(ctx); err != nil && ctx.Err() == nil {
-			log.Printf("qa: refresh: %v", err)
+			slog.Error("qa: refresh failed", "err", err)
 		}
 		t := time.NewTimer(s.nextWait())
 		select {
@@ -106,9 +119,17 @@ func (s *Service) nextWait() time.Duration {
 }
 
 // Dashboard computes the dashboard from the stored runs, the unfinished runs
-// held in memory, and the marks as they are now.
+// held in memory, and the marks as they are now. The result is kept until a
+// refresh or a mark changes what it is made from: every open tab polls this.
 func (s *Service) Dashboard() (Dashboard, error) {
 	s.mu.Lock()
+	if s.cached != nil {
+		d := *s.cached
+		s.mu.Unlock()
+		d.GeneratedAt = s.now()
+		return d, nil
+	}
+	gen := s.gen
 	unfinished := append([]Run(nil), s.unfinished...)
 	schedule := s.schedule
 	warnings := append([]string(nil), s.warnings...)
@@ -142,10 +163,16 @@ func (s *Service) Dashboard() (Dashboard, error) {
 	if err != nil {
 		return Dashboard{}, err
 	}
-	return Compute(Input{
+	d := Compute(Input{
 		Runs: runs, Info: info, Marks: marks, Schedule: schedule, Warnings: warnings,
 		Now: s.now(), TicketURL: s.opts.TicketURL, RefreshedAt: refreshedAt,
-	}), nil
+	})
+	s.mu.Lock()
+	if s.gen == gen {
+		s.cached = &d
+	}
+	s.mu.Unlock()
+	return d, nil
 }
 
 // storedRuns reads the finished runs from the database, newest first.
@@ -172,14 +199,16 @@ func (s *Service) storedRuns() ([]Run, error) {
 }
 
 // Refresh reads GitHub and Jenkins once. A failed refresh keeps the last good
-// data and only adds a warning.
+// data and only adds a warning. Warnings are shown on a public page: they say
+// what failed, and the error itself goes to the log.
 func (s *Service) Refresh(ctx context.Context) error {
 	s.refreshMu.Lock()
 	defer s.refreshMu.Unlock()
+	defer s.invalidate()
 	if err := s.refresh(ctx); err != nil {
 		s.mu.Lock()
 		defer s.mu.Unlock()
-		msg := fmt.Sprintf("Last refresh failed: %v. ", err)
+		msg := "Last refresh failed. "
 		if s.lastOK.IsZero() {
 			msg += "No data collected yet."
 		} else {
@@ -209,9 +238,11 @@ func (s *Service) refresh(ctx context.Context) error {
 	}
 	s.mu.Unlock()
 	if data, err := s.opts.GitHub.File(ctx, SchedulePath, ScheduleRef); err != nil {
-		warnings = append(warnings, fmt.Sprintf("Could not read %s from GitHub (%s): %v. Using the last copy read.", SchedulePath, ScheduleRef, err))
+		slog.Warn("qa: schedule not read", "path", SchedulePath, "err", err)
+		warnings = append(warnings, fmt.Sprintf("Could not read %s from GitHub (%s). Using the last copy read.", SchedulePath, ScheduleRef))
 	} else if parsed, err := ParseSchedule(data); err != nil {
-		warnings = append(warnings, fmt.Sprintf("%s is not valid YAML: %v. Using the last copy read.", SchedulePath, err))
+		slog.Warn("qa: schedule not valid YAML", "path", SchedulePath, "err", err)
+		warnings = append(warnings, fmt.Sprintf("%s is not valid YAML. Using the last copy read.", SchedulePath))
 	} else {
 		schedule = parsed
 	}
@@ -243,7 +274,8 @@ func (s *Service) refresh(ctx context.Context) error {
 			if ctx.Err() != nil {
 				return ctx.Err()
 			}
-			warnings = append(warnings, fmt.Sprintf("Run %d skipped: %v.", lr.ID, err))
+			slog.Warn("qa: run skipped", "run", lr.ID, "err", err)
+			warnings = append(warnings, fmt.Sprintf("Run %d could not be read and is skipped.", lr.ID))
 			// A stored run keeps showing from the database meanwhile; an
 			// unfinished one keeps its last copy, so a failed call does not
 			// make its banner vanish.
@@ -482,9 +514,11 @@ type reportFile struct {
 	Pipeline string `json:"pipeline"`
 	Project  string `json:"project"`
 	Package  string `json:"package"`
+	Name     string `json:"name"`
 	Combos   []struct {
 		Label    string         `json:"label"`
 		Package  string         `json:"package"`
+		Name     string         `json:"name"`
 		Params   map[string]any `json:"params"`
 		Result   *string        `json:"result"`
 		BuildURL string         `json:"build_url"`
@@ -539,7 +573,27 @@ func (s *Service) readBuilds(ctx context.Context, runID int64, keep bool, seen m
 	return builds, nil
 }
 
-// buildsOf reads the QA reports (*.json) of one artifact.
+// keptParams are the Jenkins parameters the dashboard reads. The rest (the
+// expected-versions list alone is several KB per build) is not stored.
+var keptParams = []string{
+	"NEW_SERVER_VERSION", "TO_VERSION", "VERSION", "SERVER_VERSION", "DOCKER_TAG",
+	"OLD_SERVER_VERSION", "FROM_VERSION", "FROM_OBS_PROJECT",
+	"OBS_PROJECT", "PRODUCT", "COMPONENT", "PLATFORMS",
+}
+
+func trimParams(params map[string]any) map[string]any {
+	out := map[string]any{}
+	for _, k := range keptParams {
+		if v, ok := params[k]; ok {
+			out[k] = v
+		}
+	}
+	return out
+}
+
+// buildsOf reads the QA reports (*.json) of one artifact. A report that does
+// not parse fails the run: storing it without those builds would hide their
+// failures for good.
 func buildsOf(files map[string][]byte) ([]Build, error) {
 	job := strings.TrimSpace(string(files[JobNameFile]))
 	names := make([]string, 0, len(files))
@@ -558,17 +612,17 @@ func buildsOf(files map[string][]byte) ([]Build, error) {
 		for _, c := range rep.Combos {
 			b := Build{
 				Pipeline: rep.Pipeline, Project: rep.Project, Package: c.Package,
-				Label: c.Label, Params: c.Params, Result: c.Result,
+				Name: c.Name, Label: c.Label, Params: trimParams(c.Params), Result: c.Result,
 				BuildURL: c.BuildURL, Error: shortError(c.Error), Job: job,
 			}
 			if b.Package == "" {
 				b.Package = rep.Package
 			}
+			if b.Name == "" {
+				b.Name = rep.Name
+			}
 			if b.Label == "" {
 				b.Label = "default"
-			}
-			if b.Params == nil {
-				b.Params = map[string]any{}
 			}
 			out = append(out, b)
 		}
@@ -684,7 +738,8 @@ func (s *Service) collectBuildInfo(ctx context.Context, runs []Run) (string, err
 		}
 	}
 	if unavailable != nil {
-		return fmt.Sprintf("Jenkins could not be read (%v): build details are not up to date.", unavailable), nil
+		slog.Warn("qa: Jenkins unavailable", "err", unavailable)
+		return "Jenkins could not be read: build details are not up to date.", nil
 	}
 	return "", nil
 }

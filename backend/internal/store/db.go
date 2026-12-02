@@ -161,14 +161,16 @@ CREATE TABLE IF NOT EXISTS qa_known_failures (
     pipeline   TEXT    NOT NULL,
     project    TEXT    NOT NULL,
     component  TEXT    NOT NULL DEFAULT '',
+    name       TEXT    NOT NULL DEFAULT '',
     label      TEXT    NOT NULL,
     old_major  TEXT    NOT NULL DEFAULT '',
+    major      TEXT    NOT NULL DEFAULT '',
     all_majors INTEGER NOT NULL DEFAULT 0,
     ticket     TEXT    NOT NULL,
     title      TEXT    NOT NULL DEFAULT '',
     marked_by  TEXT    NOT NULL,
     marked_at  TEXT    NOT NULL,
-    UNIQUE (pipeline, project, component, label, old_major, all_majors)
+    UNIQUE (pipeline, project, component, name, label, old_major, major, all_majors)
 );
 
 CREATE TABLE IF NOT EXISTS qa_audit (
@@ -179,8 +181,10 @@ CREATE TABLE IF NOT EXISTS qa_audit (
     pipeline   TEXT    NOT NULL,
     project    TEXT    NOT NULL,
     component  TEXT    NOT NULL DEFAULT '',
+    name       TEXT    NOT NULL DEFAULT '',
     label      TEXT    NOT NULL,
     old_major  TEXT    NOT NULL DEFAULT '',
+    major      TEXT    NOT NULL DEFAULT '',
     all_majors INTEGER NOT NULL DEFAULT 0,
     ticket     TEXT    NOT NULL
 );

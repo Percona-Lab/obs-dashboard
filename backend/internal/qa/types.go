@@ -29,6 +29,7 @@ type Build struct {
 	Pipeline string         `json:"pipeline"`
 	Project  string         `json:"project"`
 	Package  string         `json:"package"`
+	Name     string         `json:"name"`  // the qa entry's name, "" if unnamed or an older report
 	Label    string         `json:"label"` // "default" when the report has none
 	Params   map[string]any `json:"params"`
 	Result   *string        `json:"result"` // nil: did not run
@@ -72,11 +73,14 @@ type Run struct {
 // BuildInfo is what Jenkins said about one build.
 type BuildInfo = store.QAJenkinsBuild
 
-// Key identifies "the same build" across runs.
+// Key identifies "the same build" across runs. Name is the qa entry's name:
+// entries of one block that share a pipeline (the ubi8/ubi9/ubi10 container
+// lanes, the pg_tde upgrade types) differ only by it.
 type Key struct {
 	Pipeline  string `json:"pipeline"`
 	Project   string `json:"project"`
 	Component string `json:"component"`
+	Name      string `json:"name"`
 	Label     string `json:"label"`
 	OldMajor  string `json:"old_major"`
 }

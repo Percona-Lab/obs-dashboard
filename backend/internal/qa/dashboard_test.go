@@ -78,12 +78,13 @@ func markOf(id int64, b Build, ticket string, allMajors bool) store.QAKnownFailu
 	k := KeyOf(b)
 	m := store.QAKnownFailure{
 		ID: id, Pipeline: k.Pipeline, Project: k.Project, Component: k.Component,
-		Label: k.Label, OldMajor: k.OldMajor, Ticket: ticket, Title: "title " + ticket,
-		MarkedBy: "ana",
+		Name: k.Name, Label: k.Label, OldMajor: k.OldMajor, Major: MajorOf(b.Params, b.Label),
+		Ticket: ticket, Title: "title " + ticket, MarkedBy: "ana",
 	}
 	if allMajors {
 		m.AllMajors = true
 		m.OldMajor = ""
+		m.Major = ""
 		m.Project = WildcardProject(k.Project, MajorOf(b.Params, b.Label))
 	}
 	return m

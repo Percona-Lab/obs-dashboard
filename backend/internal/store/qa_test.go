@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"errors"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 
@@ -214,7 +215,7 @@ func TestQADeleteKnownFailureReturnsRow(t *testing.T) {
 		t.Fatal(err)
 	}
 	rows, _ := store.QAKnownFailures(db)
-	got, err := store.DeleteQAKnownFailure(db, rows[0].ID)
+	got, err := store.DeleteQAKnownFailure(db, rows[0].ID, "a", time.Now())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -224,37 +225,56 @@ func TestQADeleteKnownFailureReturnsRow(t *testing.T) {
 	if rows, _ := store.QAKnownFailures(db); len(rows) != 0 {
 		t.Errorf("row not deleted")
 	}
-	if _, err := store.DeleteQAKnownFailure(db, got.ID); !errors.Is(err, sql.ErrNoRows) {
+	if _, err := store.DeleteQAKnownFailure(db, got.ID, "a", time.Now()); !errors.Is(err, sql.ErrNoRows) {
 		t.Errorf("second delete err = %v, want sql.ErrNoRows", err)
 	}
-	if _, err := store.DeleteQAKnownFailure(db, 9999); !errors.Is(err, sql.ErrNoRows) {
+	if _, err := store.DeleteQAKnownFailure(db, 9999, "a", time.Now()); !errors.Is(err, sql.ErrNoRows) {
 		t.Errorf("unknown id err = %v, want sql.ErrNoRows", err)
 	}
 }
 
-func TestQAAuditAppend(t *testing.T) {
+func TestQAMarkAndClearAreAuditedWithTheMark(t *testing.T) {
 	db := openQA(t)
-	a := store.QAAudit{
-		At: time.Date(2026, 11, 2, 1, 0, 0, 0, time.FixedZone("CET", 3600)), Email: "a@x.com",
-		Action: "mark", Pipeline: "pxc", Project: "pxc-80", Label: "t1", AllMajors: true, Ticket: "PXC-1",
-	}
-	if err := store.AddQAAudit(db, a); err != nil {
+	k := qaKF()
+	k.Name, k.Major = "ubi9", "18"
+	k.MarkedAt = time.Date(2026, 11, 2, 1, 0, 0, 0, time.FixedZone("CET", 3600))
+	if err := store.UpsertQAKnownFailure(db, k); err != nil {
 		t.Fatal(err)
 	}
-	if err := store.AddQAAudit(db, store.QAAudit{At: a.At, Email: "b", Action: "clear", Pipeline: "p", Project: "q", Label: "l", Ticket: "T"}); err != nil {
+	rows, _ := store.QAKnownFailures(db)
+	if len(rows) != 1 || rows[0].Name != "ubi9" || rows[0].Major != "18" {
+		t.Fatalf("rows = %+v", rows)
+	}
+	if _, err := store.DeleteQAKnownFailure(db, rows[0].ID, "b@x.com", k.MarkedAt.Add(time.Hour)); err != nil {
 		t.Fatal(err)
+	}
+	q, err := db.Query(`SELECT at, email, action, name, major, ticket FROM qa_audit ORDER BY id`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer q.Close()
+	var got []string
+	for q.Next() {
+		var at, email, action, name, major, ticket string
+		if err := q.Scan(&at, &email, &action, &name, &major, &ticket); err != nil {
+			t.Fatal(err)
+		}
+		got = append(got, strings.Join([]string{at, email, action, name, major, ticket}, " "))
+	}
+	want := []string{
+		"2026-11-02T00:00:00Z " + k.MarkedBy + " mark ubi9 18 " + k.Ticket,
+		"2026-11-02T01:00:00Z b@x.com clear ubi9 18 " + k.Ticket,
+	}
+	if strings.Join(got, "|") != strings.Join(want, "|") {
+		t.Errorf("audit = %q, want %q", got, want)
+	}
+	// A delete that finds nothing audits nothing.
+	if _, err := store.DeleteQAKnownFailure(db, 9999, "b@x.com", k.MarkedAt); !errors.Is(err, sql.ErrNoRows) {
+		t.Fatalf("err = %v", err)
 	}
 	var n int
 	if err := db.QueryRow(`SELECT COUNT(*) FROM qa_audit`).Scan(&n); err != nil || n != 2 {
-		t.Fatalf("count = %d, err %v", n, err)
-	}
-	var at, action string
-	var all int
-	if err := db.QueryRow(`SELECT at, action, all_majors FROM qa_audit WHERE email = 'a@x.com'`).Scan(&at, &action, &all); err != nil {
-		t.Fatal(err)
-	}
-	if at != "2026-11-02T00:00:00Z" || action != "mark" || all != 1 {
-		t.Errorf("row = %q %q %d", at, action, all)
+		t.Errorf("audit rows = %d, err %v", n, err)
 	}
 }
 

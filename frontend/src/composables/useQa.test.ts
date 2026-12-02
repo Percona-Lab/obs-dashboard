@@ -8,7 +8,7 @@ import type { QaMarkRequest } from '../types/qa'
 const dash = { enabled: true, generated_at: '2026-11-30T00:00:00Z', refreshed_at: null, schedule: [], warnings: [], active: [], majors: [], failures: [], details: {}, passing_marks: [] }
 const json = (b: unknown, status = 200) => new Response(JSON.stringify(b), { status })
 const req: QaMarkRequest = {
-  key: { pipeline: 'p', project: 'x', component: 'c', label: 'l', old_major: '' },
+  key: { pipeline: 'p', project: 'x', component: 'c', name: '', label: 'l', old_major: '' },
   major: '18', all_majors: false, ticket: 'PG-1', title: 't',
 }
 type Call = [string, RequestInit?]

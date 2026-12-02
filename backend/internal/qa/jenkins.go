@@ -49,7 +49,7 @@ func (j *Jenkins) Owns(rawURL string) bool {
 	if u.User != nil || base.User != nil {
 		return false
 	}
-	if !strings.EqualFold(u.Scheme, base.Scheme) || !strings.EqualFold(u.Host, base.Host) {
+	if !strings.EqualFold(u.Scheme, base.Scheme) || !strings.EqualFold(u.Hostname(), base.Hostname()) || portOf(u) != portOf(base) {
 		return false
 	}
 	for _, seg := range strings.Split(u.Path, "/") {
@@ -59,6 +59,18 @@ func (j *Jenkins) Owns(rawURL string) bool {
 	}
 	bp := strings.TrimRight(base.Path, "/")
 	return u.Path == bp || strings.HasPrefix(u.Path, bp+"/")
+}
+
+// portOf is the URL's port, the scheme's default when it names none, so
+// https://jenkins/ and https://jenkins:443/ are the same host.
+func portOf(u *url.URL) string {
+	if p := u.Port(); p != "" {
+		return p
+	}
+	if strings.EqualFold(u.Scheme, "https") {
+		return "443"
+	}
+	return "80"
 }
 
 func httpURL(u *url.URL) bool {

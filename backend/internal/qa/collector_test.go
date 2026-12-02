@@ -294,7 +294,7 @@ func TestRefreshGitHubFailureKeepsData(t *testing.T) {
 	if r := rowOf(t, d, "18"); r.Status != "fail" {
 		t.Fatalf("row = %+v", r)
 	}
-	if len(d.Warnings) != 1 || !strings.Contains(d.Warnings[0], "Last refresh failed") || !strings.Contains(d.Warnings[0], "boom") ||
+	if len(d.Warnings) != 1 || !strings.Contains(d.Warnings[0], "Last refresh failed") || strings.Contains(d.Warnings[0], "boom") ||
 		!strings.Contains(d.Warnings[0], "Showing data from") {
 		t.Fatalf("warnings = %v", d.Warnings)
 	}
