@@ -26,9 +26,12 @@ const (
 	failedCutWindow = 24 * time.Hour
 	historyPerPage  = 20
 	runListLimit    = 100
-	refreshTimeout  = time.Minute
-	buildParallel   = 4 // releases read from GitHub at once
-	mainRef         = "main"
+	// A refresh after a restart reads everything: with several large releases
+	// in flight that took over a minute. Each request has its own timeout.
+	refreshTimeout = 3 * time.Minute
+	buildParallel  = 4 // releases read from GitHub at once
+	laneParallel   = 6 // QA lane annotations of one release read at once
+	mainRef        = "main"
 
 	auditCut     = "cut"
 	auditRelease = "release"
@@ -1046,15 +1049,29 @@ func (s *Service) readHead(ctx context.Context, f *Facts, rel *Release) error {
 	qaLabel := hasLabel(p, LabelQA)
 	if qaLabel {
 		if run := QARun(*f); run != nil {
+			// One request per lane, and a QA run has well over a hundred:
+			// read in turn they alone take about a minute.
+			var wg sync.WaitGroup
+			var mu sync.Mutex
+			slots := make(chan struct{}, laneParallel)
 			for _, j := range f.Jobs[run.ID] {
 				if !isLane(j) {
 					continue
 				}
-				// A lane without its Jenkins link falls back to the job page.
-				if anns, err := s.annotationsOf(ctx, j); err == nil {
-					f.Annotations[j.ID] = anns
-				}
+				wg.Add(1)
+				slots <- struct{}{}
+				go func() {
+					defer wg.Done()
+					defer func() { <-slots }()
+					// A lane without its Jenkins link falls back to the job page.
+					if anns, err := s.annotationsOf(ctx, j); err == nil {
+						mu.Lock()
+						f.Annotations[j.ID] = anns
+						mu.Unlock()
+					}
+				}()
 			}
+			wg.Wait()
 		}
 	}
 	qa := QALanes(*f, rel.Units, qaLabel)

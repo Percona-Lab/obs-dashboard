@@ -16,6 +16,10 @@ new variable or setting belongs under `### Added` or `### Changed`.
 
 ## [Unreleased]
 
+### Fixed
+
+- After a restart the Releases tab could still stay empty, with `release: refresh failed err="context deadline exceeded"` in the log. The first refresh after a restart reads everything again, and with four releases in QA it took 68 seconds against a limit of one minute. Most of that was the Jenkins link of each QA lane, one GitHub request per lane and over a hundred lanes, read one after another. They are now read six at a time, which brought the same refresh to 43 seconds, and a refresh is allowed three minutes. Later refreshes reuse what was read and took 10 seconds.
+
 ## [0.3.2] - 2026-12-07
 
 ### Fixed
