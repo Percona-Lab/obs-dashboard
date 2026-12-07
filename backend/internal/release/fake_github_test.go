@@ -45,6 +45,7 @@ type fakeGitHub struct {
 	fileErrs     map[string]error // "ref:path" -> error File returns for it
 	jobsErrs     map[int64]error  // run id -> error Jobs returns for it
 	jobsPair     chan struct{}    // when non-nil, a Jobs call waits for another to be in flight
+	annPair      chan struct{}    // the same for Annotations
 	nextPR       int
 	block        chan struct{} // when non-nil, Branches waits for it to close
 	now          func() time.Time
@@ -498,13 +499,8 @@ func (f *fakeGitHub) RunsForSHA(ctx context.Context, sha string) ([]Run, error) 
 }
 
 func (f *fakeGitHub) Jobs(ctx context.Context, runID int64) ([]Job, error) {
-	if f.jobsPair != nil {
-		select {
-		case f.jobsPair <- struct{}{}:
-		case <-f.jobsPair:
-		case <-time.After(2 * time.Second):
-			return nil, errors.New("no other Jobs call in flight")
-		}
+	if err := pairUp(f.jobsPair); err != nil {
+		return nil, err
 	}
 	err := f.record("Jobs", runID)
 	defer f.mu.Unlock()
@@ -517,7 +513,24 @@ func (f *fakeGitHub) Jobs(ctx context.Context, runID int64) ([]Job, error) {
 	return append([]Job(nil), f.jobs[runID]...), nil
 }
 
+// pairUp waits for a second call on ch to be in flight; nil does not wait.
+func pairUp(ch chan struct{}) error {
+	if ch == nil {
+		return nil
+	}
+	select {
+	case ch <- struct{}{}:
+	case <-ch:
+	case <-time.After(2 * time.Second):
+		return errors.New("no other call in flight")
+	}
+	return nil
+}
+
 func (f *fakeGitHub) Annotations(ctx context.Context, jobID int64) ([]Annotation, error) {
+	if err := pairUp(f.annPair); err != nil {
+		return nil, err
+	}
 	err := f.record("Annotations", jobID)
 	defer f.mu.Unlock()
 	if err != nil {

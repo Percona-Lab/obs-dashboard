@@ -1029,6 +1029,21 @@ func TestSnapshotReadsReleasesInParallel(t *testing.T) {
 	}
 }
 
+func TestSnapshotReadsLaneAnnotationsInParallel(t *testing.T) {
+	fx := newFixture(t)
+	fx.withBranch()
+	fx.withPR(LabelQA)
+	fx.withPRRun("in_progress", "",
+		Job{ID: 201, Name: JobLanePrefix + "a)", Status: "in_progress"},
+		Job{ID: 202, Name: JobLanePrefix + "b)", Status: "in_progress"})
+	// Each lane's annotations wait for the other lane's to be asked for.
+	fx.gh.annPair = make(chan struct{})
+	fx.oneRelease(t)
+	if got := len(fx.gh.callsOf("Annotations")); got != 2 {
+		t.Fatalf("%d annotation reads, want 2", got)
+	}
+}
+
 func TestSnapshotErrorTextHidesInternals(t *testing.T) {
 	fx := newFixture(t)
 	fx.atChangelog()
