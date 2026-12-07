@@ -16,6 +16,8 @@ new variable or setting belongs under `### Added` or `### Changed`.
 
 ## [Unreleased]
 
+## [0.3.1] - 2026-12-07
+
 ### Fixed
 
 - The Releases tab stopped refreshing while a release had a workflow run with about 100 jobs or more. The log repeated `release: refresh failed` with `actions/runs/<id>/jobs: HTTP 502` every 30 seconds. GitHub takes too long to list 100 jobs in one page and gives up after ten seconds. The dashboard now reads job lists 30 at a time; this also applies to the QA tab and the freeze status.
