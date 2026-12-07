@@ -269,11 +269,15 @@ func TestGitHubArtifactMissing(t *testing.T) {
 func TestGitHubPagination(t *testing.T) {
 	var srvURL string
 	c := newGHClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// A full page of 100 jobs can outlast GitHub's own timeout (HTTP 502).
+		if got := r.URL.Query().Get("per_page"); got != "30" {
+			t.Errorf("per_page = %q, want 30", got)
+		}
 		if r.URL.Query().Get("page") == "2" {
 			fmt.Fprint(w, `{"jobs":[{"id":2,"name":"b","status":"completed","conclusion":"success"}]}`)
 			return
 		}
-		w.Header().Set("Link", fmt.Sprintf(`<%s%s?per_page=100&page=2>; rel="next", <%s/last>; rel="last"`, srvURL, r.URL.Path, srvURL))
+		w.Header().Set("Link", fmt.Sprintf(`<%s%s?per_page=30&page=2>; rel="next", <%s/last>; rel="last"`, srvURL, r.URL.Path, srvURL))
 		fmt.Fprint(w, `{"jobs":[{"id":1,"name":"a","status":"completed","conclusion":"failure"}]}`)
 	}))
 	srvURL = c.APIBase
@@ -506,7 +510,7 @@ func TestGitHubETagCacheBounded(t *testing.T) {
 			t.Fatal("want a decode error for a bare list") // the body is not a jobs object
 		}
 		// Keep the first entry in use: it must survive the eviction.
-		if _, _, err := c.do(ctx, http.MethodGet, c.repoPath("actions/runs/0/jobs?per_page=100"), nil, true); err != nil {
+		if _, _, err := c.do(ctx, http.MethodGet, c.repoPath("actions/runs/0/jobs?per_page=30"), nil, true); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -515,10 +519,10 @@ func TestGitHubETagCacheBounded(t *testing.T) {
 	if len(c.cache) != maxCacheEntries {
 		t.Fatalf("cache holds %d entries, want %d", len(c.cache), maxCacheEntries)
 	}
-	if _, ok := c.cache[c.base()+c.repoPath("actions/runs/0/jobs?per_page=100")]; !ok {
+	if _, ok := c.cache[c.base()+c.repoPath("actions/runs/0/jobs?per_page=30")]; !ok {
 		t.Error("the entry in constant use was evicted")
 	}
-	if _, ok := c.cache[c.base()+c.repoPath("actions/runs/1/jobs?per_page=100")]; ok {
+	if _, ok := c.cache[c.base()+c.repoPath("actions/runs/1/jobs?per_page=30")]; ok {
 		t.Error("the oldest unused entry was kept")
 	}
 }

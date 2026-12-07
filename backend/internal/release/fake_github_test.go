@@ -42,6 +42,7 @@ type fakeGitHub struct {
 	approveErr   error            // returned by ApproveRun only
 	rerunErr     error            // returned by RerunJob and RerunFailedJobs only
 	fileErrs     map[string]error // "ref:path" -> error File returns for it
+	jobsErrs     map[int64]error  // run id -> error Jobs returns for it
 	nextPR       int
 	block        chan struct{} // when non-nil, Branches waits for it to close
 	now          func() time.Time
@@ -57,6 +58,7 @@ func newFakeGitHub() *fakeGitHub {
 		annotations: map[int64][]Annotation{},
 		artifacts:   map[string][]byte{},
 		tagSHAs:     map[string]string{},
+		jobsErrs:    map[int64]error{},
 		commitPulls: map[string]Pull{},
 		closedHeads: map[string]bool{},
 		fileErrs:    map[string]error{},
@@ -497,6 +499,9 @@ func (f *fakeGitHub) Jobs(ctx context.Context, runID int64) ([]Job, error) {
 	err := f.record("Jobs", runID)
 	defer f.mu.Unlock()
 	if err != nil {
+		return nil, err
+	}
+	if err := f.jobsErrs[runID]; err != nil {
 		return nil, err
 	}
 	return append([]Job(nil), f.jobs[runID]...), nil
