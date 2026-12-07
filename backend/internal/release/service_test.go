@@ -1012,6 +1012,23 @@ func TestSnapshotServerErrorKeepsOneReleaseOnly(t *testing.T) {
 	}
 }
 
+func TestSnapshotReadsReleasesInParallel(t *testing.T) {
+	fx := newFixture(t)
+	fx.withBranch()
+	fx.withPR()
+	fx.withPRRun("in_progress", "")
+	fx.gh.open = append(fx.gh.open, Pull{Number: 47, HeadRef: "feature", HeadSHA: "forkhead", HeadRepo: "someone/obs-packaging", BaseRepo: fakeRepo})
+	fx.gh.pullFiles[47] = []string{testYAML}
+	fx.gh.setFile("forkhead", testYAML, strings.Replace(cutYAML, "18.6-6", "18.6-7", 1))
+	fx.gh.setFile("forkhead", testChangelogPath, cutChangelog)
+	fx.gh.runs = append(fx.gh.runs, Run{ID: 11, Name: "Release PR", WorkflowFile: WorkflowPR, HeadSHA: "forkhead", Status: "in_progress"})
+	// Each job list waits for the other release's to be asked for.
+	fx.gh.jobsPair = make(chan struct{})
+	if snap := fx.snapshot(t); len(snap.Releases) != 2 {
+		t.Fatalf("snapshot = %+v", snap)
+	}
+}
+
 func TestSnapshotErrorTextHidesInternals(t *testing.T) {
 	fx := newFixture(t)
 	fx.atChangelog()
