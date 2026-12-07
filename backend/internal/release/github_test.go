@@ -740,3 +740,32 @@ func TestClientAttemptJobs(t *testing.T) {
 		t.Fatalf("%v %+v", err, jobs)
 	}
 }
+
+func TestGitHubRetriesGatewayErrorOnce(t *testing.T) {
+	for _, tc := range []struct {
+		method       string
+		fail, status int // fail the first requests with status
+		calls        int
+		ok           bool
+	}{
+		{http.MethodGet, 1, 502, 2, true},
+		{http.MethodGet, 2, 504, 2, false}, // only one retry
+		{http.MethodGet, 1, 500, 1, false}, // not a gateway error
+		{http.MethodGet, 1, 403, 1, false},
+		{http.MethodPost, 1, 502, 1, false}, // a write is never repeated
+	} {
+		calls := 0
+		c := newGHClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			calls++
+			if calls <= tc.fail {
+				w.WriteHeader(tc.status)
+				return
+			}
+			fmt.Fprint(w, `{"jobs":[]}`)
+		}))
+		_, _, err := c.do(context.Background(), tc.method, c.repoPath("actions/runs/1/jobs"), nil, true)
+		if calls != tc.calls || (err == nil) != tc.ok {
+			t.Errorf("%s %d x%d: %d calls, err = %v; want %d calls, ok = %v", tc.method, tc.status, tc.fail, calls, err, tc.calls, tc.ok)
+		}
+	}
+}

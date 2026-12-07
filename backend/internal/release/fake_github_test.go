@@ -2,6 +2,7 @@ package release
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"sort"
 	"strings"
@@ -43,6 +44,7 @@ type fakeGitHub struct {
 	rerunErr     error            // returned by RerunJob and RerunFailedJobs only
 	fileErrs     map[string]error // "ref:path" -> error File returns for it
 	jobsErrs     map[int64]error  // run id -> error Jobs returns for it
+	jobsPair     chan struct{}    // when non-nil, a Jobs call waits for another to be in flight
 	nextPR       int
 	block        chan struct{} // when non-nil, Branches waits for it to close
 	now          func() time.Time
@@ -496,6 +498,14 @@ func (f *fakeGitHub) RunsForSHA(ctx context.Context, sha string) ([]Run, error) 
 }
 
 func (f *fakeGitHub) Jobs(ctx context.Context, runID int64) ([]Job, error) {
+	if f.jobsPair != nil {
+		select {
+		case f.jobsPair <- struct{}{}:
+		case <-f.jobsPair:
+		case <-time.After(2 * time.Second):
+			return nil, errors.New("no other Jobs call in flight")
+		}
+	}
 	err := f.record("Jobs", runID)
 	defer f.mu.Unlock()
 	if err != nil {

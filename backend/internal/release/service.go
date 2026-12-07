@@ -27,6 +27,7 @@ const (
 	historyPerPage  = 20
 	runListLimit    = 100
 	refreshTimeout  = time.Minute
+	buildParallel   = 4 // releases read from GitHub at once
 	mainRef         = "main"
 
 	auditCut     = "cut"
@@ -663,13 +664,33 @@ func (s *Service) refresh(ctx context.Context) (releases []Release, kept error, 
 		}
 	}
 
-	releases = make([]Release, 0, len(cands))
-	for _, c := range cands {
+	// The releases are read side by side: one with a large run in progress
+	// takes many seconds, and read in turn several would outlast the refresh.
+	type result struct {
+		rel Release
+		err error
+	}
+	built := make([]result, len(cands))
+	var wg sync.WaitGroup
+	slots := make(chan struct{}, buildParallel)
+	for n, c := range cands {
 		var heldRun *Run
 		if r, ok := held[c.branch]; ok && !c.fork {
 			heldRun = &r
 		}
-		rel, err := s.build(ctx, c, cutRuns, releaseRuns, audit[c.branch], heldRun)
+		wg.Add(1)
+		slots <- struct{}{}
+		go func() {
+			defer wg.Done()
+			defer func() { <-slots }()
+			built[n].rel, built[n].err = s.build(ctx, c, cutRuns, releaseRuns, audit[c.branch], heldRun)
+		}()
+	}
+	wg.Wait()
+
+	releases = make([]Release, 0, len(cands))
+	for n, c := range cands {
+		rel, err := built[n].rel, built[n].err
 		if err != nil {
 			i := slices.IndexFunc(last, func(r Release) bool { return r.ID == c.id })
 			if !serverError(err) || i < 0 {

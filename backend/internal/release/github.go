@@ -158,10 +158,21 @@ func (c *Client) httpClient() *http.Client {
 	return &http.Client{Timeout: 30 * time.Second}
 }
 
-// do performs one request. target is a path under APIBase or an absolute URL
+// do performs a request. target is a path under APIBase or an absolute URL
 // on APIBase. GETs with cache=true use the ETag cache. It returns the response
-// headers and body; non-2xx statuses become *APIError.
+// headers and body; non-2xx statuses become *APIError. A GET that GitHub's
+// gateway fails (HTTP 502, 503, 504) is asked once more: a slow list often
+// succeeds the second time.
 func (c *Client) do(ctx context.Context, method, target string, body any, cache bool) (http.Header, []byte, error) {
+	h, data, err := c.doOnce(ctx, method, target, body, cache)
+	var ae *APIError
+	if method == http.MethodGet && errors.As(err, &ae) && ae.Status >= 502 && ae.Status <= 504 && ctx.Err() == nil {
+		return c.doOnce(ctx, method, target, body, cache)
+	}
+	return h, data, err
+}
+
+func (c *Client) doOnce(ctx context.Context, method, target string, body any, cache bool) (http.Header, []byte, error) {
 	full := target
 	if !strings.HasPrefix(target, "http://") && !strings.HasPrefix(target, "https://") {
 		full = c.base() + target

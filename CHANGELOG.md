@@ -16,6 +16,11 @@ new variable or setting belongs under `### Added` or `### Changed`.
 
 ## [Unreleased]
 
+### Fixed
+
+- After a restart the Releases tab could stay empty while several releases had large workflow runs. The log showed `release: refresh failed` with `request failed` or `HTTP 502`, and `release request failed` with `context canceled`. Reading the job lists of every release one after another took close to the one minute a refresh is allowed, and with no earlier result to fall back on any failure left the tab with nothing to show. The releases are now read up to four at a time.
+- A GitHub read that fails with HTTP 502, 503 or 504 is tried once more before it counts as failed. GitHub answers 502 now and then for a list that succeeds a moment later.
+
 ## [0.3.1] - 2026-12-07
 
 ### Fixed
