@@ -954,6 +954,64 @@ func TestSnapshotForkFileErrorNeverFailsRefresh(t *testing.T) {
 	}
 }
 
+// A GitHub server error on one release keeps that release as it was and
+// still refreshes the others.
+func TestSnapshotServerErrorKeepsOneReleaseOnly(t *testing.T) {
+	fx := newFixture(t)
+	fx.withBranch()
+	fx.withPR()
+	fx.withPRRun("in_progress", "", populateJob(100, "obs", "in_progress", ""))
+	first := fx.oneRelease(t)
+
+	// The run finishes, its jobs can no longer be read, and a second release appears.
+	bad := &APIError{Method: "GET", Path: "/repos/x/actions/runs/10/jobs", Status: 502}
+	fx.gh.jobsErrs[10] = bad
+	fx.gh.runs[0].Status, fx.gh.runs[0].Conclusion = "completed", "success"
+	fx.gh.open = append(fx.gh.open, Pull{Number: 47, HeadRef: "feature", HeadSHA: "forkhead", HeadRepo: "someone/obs-packaging", BaseRepo: fakeRepo})
+	fx.gh.pullFiles[47] = []string{testYAML}
+	fx.gh.setFile("forkhead", testYAML, strings.Replace(cutYAML, "18.6-6", "18.6-7", 1))
+	fx.gh.setFile("forkhead", testChangelogPath, cutChangelog)
+	fx.clock.advance(20 * time.Second)
+	snap := fx.snapshot(t)
+	if len(snap.Releases) != 2 {
+		t.Fatalf("got %d releases, want the kept one and the new one: %+v", len(snap.Releases), snap)
+	}
+	if !snap.Stale || snap.Error != bad.Error() {
+		t.Errorf("stale = %v, error = %q, want the failed call", snap.Stale, snap.Error)
+	}
+	if !snap.RefreshedAt.Equal(fx.clock.now()) {
+		t.Errorf("RefreshedAt = %v, want this refresh", snap.RefreshedAt)
+	}
+	for _, r := range snap.Releases {
+		if r.PR == testPR && r.SyncState != first.SyncState {
+			t.Errorf("kept release sync = %q, want %q as last read", r.SyncState, first.SyncState)
+		}
+	}
+
+	delete(fx.gh.jobsErrs, 10)
+	fx.clock.advance(20 * time.Second)
+	if snap = fx.snapshot(t); snap.Stale || snap.Error != "" || len(snap.Releases) != 2 {
+		t.Fatalf("after recovery: %+v", snap)
+	}
+
+	// With nothing to keep, and for an error that is not GitHub's, the refresh fails.
+	fx = newFixture(t)
+	fx.withBranch()
+	fx.withPR()
+	fx.withPRRun("in_progress", "")
+	fx.gh.jobsErrs[10] = bad
+	if _, err := fx.svc.Snapshot(context.Background()); err == nil {
+		t.Fatal("a release never read must fail the refresh")
+	}
+	delete(fx.gh.jobsErrs, 10)
+	fx.snapshot(t)
+	fx.gh.jobsErrs[10] = &APIError{Method: "GET", Path: "/repos/x/actions/runs/10/jobs", Status: 403}
+	fx.clock.advance(20 * time.Second)
+	if snap = fx.snapshot(t); !snap.Stale || !snap.RefreshedAt.Before(fx.clock.now()) {
+		t.Fatalf("a 403 must fail the whole refresh: %+v", snap)
+	}
+}
+
 func TestSnapshotErrorTextHidesInternals(t *testing.T) {
 	fx := newFixture(t)
 	fx.atChangelog()

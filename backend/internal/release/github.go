@@ -751,13 +751,18 @@ func (c *Client) RunsForSHA(ctx context.Context, sha string) ([]Run, error) {
 	return c.runs(ctx, c.repoPath("actions/runs?per_page=100&head_sha="+url.QueryEscape(sha)), 500)
 }
 
+// jobsPage is the page size of a job list. GitHub takes about a tenth of a
+// second per job and answers HTTP 502 after ten, so a full page of 100 fails
+// for a run with that many jobs.
+const jobsPage = "?per_page=30"
+
 func (c *Client) Jobs(ctx context.Context, runID int64) ([]Job, error) {
-	return c.jobsAt(ctx, "actions/runs/"+strconv.FormatInt(runID, 10)+"/jobs?per_page=100")
+	return c.jobsAt(ctx, "actions/runs/"+strconv.FormatInt(runID, 10)+"/jobs"+jobsPage)
 }
 
 // AttemptJobs lists the jobs of one attempt of a run.
 func (c *Client) AttemptJobs(ctx context.Context, runID int64, attempt int) ([]Job, error) {
-	return c.jobsAt(ctx, "actions/runs/"+strconv.FormatInt(runID, 10)+"/attempts/"+strconv.Itoa(attempt)+"/jobs?per_page=100")
+	return c.jobsAt(ctx, "actions/runs/"+strconv.FormatInt(runID, 10)+"/attempts/"+strconv.Itoa(attempt)+"/jobs"+jobsPage)
 }
 
 // RunAttempt reads one attempt of a run.

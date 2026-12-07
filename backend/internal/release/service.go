@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"path"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -447,7 +448,7 @@ func (s *Service) currentLocked() Snapshot {
 func (s *Service) runRefresh(ctx context.Context, c *refreshCall) {
 	ctx, cancel := context.WithTimeout(ctx, refreshTimeout)
 	defer cancel()
-	releases, err := s.refresh(ctx)
+	releases, kept, err := s.refresh(ctx)
 
 	s.mu.Lock()
 	s.inflight = nil
@@ -455,6 +456,10 @@ func (s *Service) runRefresh(ctx context.Context, c *refreshCall) {
 		s.good = Snapshot{Releases: releases, RefreshedAt: s.now().UTC()}
 		s.haveGood = true
 		s.lastErr = ""
+		if kept != nil {
+			slog.Warn("release: refresh kept a release as last read", "err", kept)
+			s.lastErr = publicError(kept)
+		}
 	} else {
 		slog.Warn("release: refresh failed", "err", err)
 		if s.haveGood {
@@ -493,37 +498,49 @@ type candidate struct {
 	paths     []string // release.yaml files the PR changes
 }
 
-// refresh reads every release in flight from GitHub.
-func (s *Service) refresh(ctx context.Context) ([]Release, error) {
+// serverError reports whether err is GitHub failing on its side (HTTP 5xx).
+func serverError(err error) bool {
+	var ae *APIError
+	return errors.As(err, &ae) && ae.Status >= 500
+}
+
+// refresh reads every release in flight from GitHub. A release GitHub fails
+// to serve (HTTP 5xx) is kept as the last good snapshot has it, so the others
+// still refresh; kept is then the error. A release never read before, or any
+// other error, fails the refresh.
+func (s *Service) refresh(ctx context.Context) (releases []Release, kept error, err error) {
 	now := s.now()
+	s.mu.Lock()
+	last := s.good.Releases
+	s.mu.Unlock()
 	s.cacheMu.Lock()
 	s.round++
 	s.cacheMu.Unlock()
 	branches, err := s.gh.Branches(ctx, BranchPrefix)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	open, err := s.gh.OpenPulls(ctx)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	merged, err := s.gh.MergedPulls(ctx, now.Add(-mergedWindow))
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	cutRuns, err := s.gh.WorkflowRuns(ctx, WorkflowCut, runListLimit)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	releaseRuns, err := s.gh.WorkflowRuns(ctx, WorkflowRelease, runListLimit)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	// Runs held for approval are not cut runs of a branch yet: from here on
 	// cutRuns is the runs that started.
 	cutRuns, held, err := s.heldCuts(cutRuns, now)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 
 	branchSHA := map[string]string{}
@@ -565,7 +582,7 @@ func (s *Service) refresh(ctx context.Context) ([]Release, error) {
 	}
 	for _, p := range open {
 		if err := addPull(p, false); err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 	}
 	for _, p := range merged {
@@ -574,7 +591,7 @@ func (s *Service) refresh(ctx context.Context) ([]Release, error) {
 			continue
 		}
 		if err := addPull(p, true); err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 	}
 	for _, b := range branches {
@@ -586,7 +603,7 @@ func (s *Service) refresh(ctx context.Context) ([]Release, error) {
 			_, closed := cached(s, &s.closedPulls, b.Name)
 			if !closed {
 				if closed, err = s.gh.HasClosedPull(ctx, b.Name); err != nil {
-					return nil, err
+					return nil, nil, err
 				}
 				if closed {
 					remember(s, &s.closedPulls, b.Name, struct{}{})
@@ -642,11 +659,11 @@ func (s *Service) refresh(ctx context.Context) ([]Release, error) {
 			}
 		}
 		if audit, err = store.ReleaseAuditByBranch(s.db, names); err != nil {
-			return nil, fmt.Errorf("release audit: %w", err)
+			return nil, nil, fmt.Errorf("release audit: %w", err)
 		}
 	}
 
-	releases := make([]Release, 0, len(cands))
+	releases = make([]Release, 0, len(cands))
 	for _, c := range cands {
 		var heldRun *Run
 		if r, ok := held[c.branch]; ok && !c.fork {
@@ -654,7 +671,11 @@ func (s *Service) refresh(ctx context.Context) ([]Release, error) {
 		}
 		rel, err := s.build(ctx, c, cutRuns, releaseRuns, audit[c.branch], heldRun)
 		if err != nil {
-			return nil, err
+			i := slices.IndexFunc(last, func(r Release) bool { return r.ID == c.id })
+			if !serverError(err) || i < 0 {
+				return nil, nil, err
+			}
+			rel, kept = last[i], err
 		}
 		if rel.finished {
 			continue
@@ -663,11 +684,11 @@ func (s *Service) refresh(ctx context.Context) ([]Release, error) {
 	}
 	// A cancelled or timed out refresh may have skipped optional reads.
 	if err := ctx.Err(); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	sort.Slice(releases, func(i, j int) bool { return releases[i].ID < releases[j].ID })
 	s.pruneCaches()
-	return releases, nil
+	return releases, kept, nil
 }
 
 // heldCuts splits the cut runs into those that started and, by branch, the
