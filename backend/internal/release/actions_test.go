@@ -327,6 +327,29 @@ func TestActionApproveQARefused(t *testing.T) {
 	}
 }
 
+func TestActionApproveQARefusedByState(t *testing.T) {
+	// A kind finished whose label was removed by hand, and a kind that failed.
+	for name, c := range map[string]struct {
+		labels []string
+		kind   string
+		jobs   []Job
+	}{
+		"finished, label gone": {[]string{LabelSync}, "containers", []Job{kj("containers"),
+			lj(200, "ppg:releases:18:containers", "ubi9", "completed", "success")}},
+		"failure": {[]string{LabelSync, LabelQAPackages}, "packages", []Job{kj("packages"),
+			{ID: 300, Name: "Release / Detect QA matrix (obs)", Status: "completed", Conclusion: "failure"}}},
+	} {
+		fx := newFixture(t)
+		fx.atChangelog(c.labels...)
+		fx.withPRRun("completed", "success", append([]Job{populateJob(100, "obs", "completed", "success")}, c.jobs...)...)
+		err := fx.svc.ApproveQA(context.Background(), actor, relID, testHead, []string{c.kind})
+		if !errors.Is(err, ErrBadRequest) {
+			t.Errorf("%s: err = %v, want a bad request", name, err)
+		}
+		fx.wantNoWrites(t)
+	}
+}
+
 func TestActionApproveQAConflictWhenNotAtQA(t *testing.T) {
 	fx := newFixture(t)
 	fx.atChangelog(LabelSync)
@@ -955,6 +978,29 @@ func TestActionRetryQAFailedKindsOnly(t *testing.T) {
 	want := []string{"RemoveLabel 415 qa-release-packages", "AddLabel 415 qa-release-packages"}
 	if got := labelCalls(fx); strings.Join(got, "|") != strings.Join(want, "|") {
 		t.Errorf("label calls = %v, want %v", got, want)
+	}
+}
+
+func TestActionRetryQAPartialFailure(t *testing.T) {
+	fx := newFixture(t)
+	fx.atChangelog(LabelSync, LabelQAPackages, LabelQATarballs)
+	fx.withPRRun("completed", "success", populateJob(100, "obs", "completed", "success"))
+	fx.gh.runs = append(fx.gh.runs, Run{
+		ID: 11, Name: "Release PR", WorkflowFile: WorkflowPR, HeadSHA: testHead, Status: "completed", Conclusion: "failure",
+		HTMLURL: "https://github.com/run/11", CreatedAt: fx.clock.now().Add(-10 * time.Minute),
+	})
+	fx.gh.jobs[11] = []Job{kj("packages,tarballs"), {ID: 300, Name: "Release / Detect QA matrix (obs)", Status: "completed", Conclusion: "failure"}}
+	if k := fx.oneRelease(t).QA.Kinds; k[0].State != "failure" || k[1].State != "failure" {
+		t.Fatalf("kinds = %+v", k)
+	}
+	fx.gh.failAddLabelAt = 2
+	ctx := context.Background()
+	if err := fx.svc.RetryQA(ctx, actor, relID, testHead); err == nil {
+		t.Fatal("no error")
+	}
+	fx.wantOneAudit(t, "retry_qa")
+	if err := fx.svc.RetryQA(ctx, actor, relID, testHead); !errors.Is(err, ErrConflict) {
+		t.Fatalf("second retry: err = %v, want the cooldown", err)
 	}
 }
 

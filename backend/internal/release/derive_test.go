@@ -501,7 +501,6 @@ func TestQAKindsFanOutFailed(t *testing.T) {
 func TestQAKindsFirstFailureWinsError(t *testing.T) {
 	f := kindFacts(allLabels, []Run{hr(2, "completed", "failure")}, map[int64][]Job{2: {
 		kj("tarballs,containers"), cj("isv", "completed", "failure")}})
-	f.Jobs[3] = nil
 	f.HeadRuns = append(f.HeadRuns, hr(3, "completed", "failure"))
 	f.Jobs[3] = []Job{kj("packages"), {Name: "Release / Detect QA matrix (isv)", Status: "completed", Conclusion: "failure"}}
 	q := QALanes(f, nil)
@@ -540,6 +539,31 @@ func TestQAKindsRetrySupersedes(t *testing.T) {
 		map[int64][]Job{2: {kj("packages"), cj("isv", "completed", "failure")}, 3: {kj("packages")}})
 	q := QALanes(f, nil)
 	if k := q.Kinds[0]; k.State != "running" || k.URL != "run3" || k.Error != "" {
+		t.Fatalf("%+v", q.Kinds)
+	}
+}
+
+func retryFacts(labels []string, run3status, run3concl string) Facts {
+	return kindFacts(labels, []Run{hr(2, "completed", "failure"), hr(3, run3status, run3concl)},
+		map[int64][]Job{2: {kj("packages"), cj("isv", "completed", "failure")}})
+}
+
+func TestQAKindsRetryBeforeKindsJob(t *testing.T) {
+	q := QALanes(retryFacts([]string{LabelQAPackages}, "in_progress", ""), nil)
+	wantKinds(t, q, "packages=starting tarballs=not_started containers=not_started", "running")
+	if k := q.Kinds[0]; k.Error != "" || k.URL != "run3" {
+		t.Fatalf("%+v", k)
+	}
+}
+
+func TestQAKindsRetryRunDiedStaysFailure(t *testing.T) {
+	q := QALanes(retryFacts([]string{LabelQAPackages}, "completed", "success"), nil)
+	wantKinds(t, q, "packages=failure tarballs=not_started containers=not_started", "failure")
+}
+
+func TestQAKindsRetryLabelGoneStaysFailure(t *testing.T) {
+	q := QALanes(retryFacts(nil, "in_progress", ""), nil)
+	if q.Kinds[0].State != "failure" {
 		t.Fatalf("%+v", q.Kinds)
 	}
 }

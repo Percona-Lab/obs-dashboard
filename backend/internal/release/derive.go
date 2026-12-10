@@ -326,10 +326,12 @@ func QALanes(f Facts, units []UnitState) QA {
 	qa := QA{Lanes: []Lane{}, Kinds: []QAKind{}}
 	runs := QAKindRuns(f)
 	var failedStray *Run
-	strayGoing := false
+	var goingStray *Run
 	for _, r := range strayRuns(f) {
 		if r.Status != "completed" {
-			strayGoing = true
+			if goingStray == nil {
+				goingStray = &r
+			}
 		} else if runFailed(r) && failedStray == nil {
 			failedStray = &r
 		}
@@ -340,7 +342,7 @@ func QALanes(f Facts, units []UnitState) QA {
 		if run == nil {
 			switch {
 			case !hasLabel(f.Pull, QALabel(kind)):
-			case failedStray != nil && !strayGoing:
+			case failedStray != nil && goingStray == nil:
 				k.State, k.Error, k.URL = "failure", qaErrStart, failedStray.HTMLURL
 			default:
 				k.State = "starting"
@@ -375,17 +377,22 @@ func QALanes(f Facts, units []UnitState) QA {
 		default:
 			k.State = "nothing"
 		}
+		// A retry in progress: a stray run still going, newer than the run
+		// the failure comes from, is the kind starting again.
+		if k.State == "failure" && goingStray != nil && hasLabel(f.Pull, QALabel(kind)) && newer(*goingStray, *run) {
+			k.State, k.Error, k.URL = "starting", "", goingStray.HTMLURL
+		}
 		qa.Kinds = append(qa.Kinds, k)
 	}
 	qa.State = "finished"
-	starting, failed := false, ""
+	going, failed := false, ""
 	waiting := true
 	for _, k := range qa.Kinds {
 		if k.State != "not_started" {
 			waiting = false
 		}
 		if k.State == "starting" || k.State == "running" {
-			starting = true
+			going = true
 		}
 		if k.State == "failure" && failed == "" {
 			failed = k.Error
@@ -394,7 +401,7 @@ func QALanes(f Facts, units []UnitState) QA {
 	switch {
 	case waiting:
 		qa.State = "waiting"
-	case starting:
+	case going:
 		qa.State = "running"
 	case failed != "":
 		qa.State, qa.Error = "failure", failed

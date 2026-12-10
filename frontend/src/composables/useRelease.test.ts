@@ -143,6 +143,25 @@ describe('useRelease', () => {
     expect(r.busy.value).toBe(false)
   })
 
+  it('counts a change in only a kind state as a change on screen', async () => {
+    const kinds = (state: string) => [{ kind: 'packages', state, error: '', url: '' }]
+    const rel = (state: string) => ({ id: 'r1', step: 'qa', head_sha: 'abc', cut: null, sync_state: 'success', sync: [], final: null,
+      qa: { state: 'failure', lanes: [], error: '', kinds: kinds(state) } })
+    let state = 'failure'
+    vi.stubGlobal('fetch', vi.fn((_url: string, init?: RequestInit) =>
+      Promise.resolve(init?.method === 'POST' ? new Response(null, { status: 204 }) : json({ ...snap, releases: [rel(state)] }))))
+    const r = useRelease()
+    await r.refresh()
+    const done = r.act('r1', 'retry-qa', 'abc')
+    await vi.advanceTimersByTimeAsync(100)
+    expect(r.pending.value).toBe('retry-qa')
+    state = 'starting'
+    await vi.advanceTimersByTimeAsync(3000)
+    expect(await done).toBe(true)
+    expect(r.pending.value).toBe('')
+    expect(r.notice.value).toBe('')
+  })
+
   it('stops waiting for a change after 90 seconds', async () => {
     const rel = { id: 'r1', step: 'sync', head_sha: 'abc', cut: null, sync_state: 'failure', sync: [], qa: null, final: null }
     vi.stubGlobal('fetch', vi.fn((_url: string, init?: RequestInit) =>

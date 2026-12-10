@@ -123,6 +123,12 @@ describe('ReleaseWizard', () => {
     }
     const lane = (state: 'success' | 'failure') => ({ kind: 'packages' as const, name: 'l', unit: 'u', jenkins_url: '', url: '', state })
     const qa = (state: 'waiting' | 'running' | 'finished' | 'failure', lanes: ReturnType<typeof lane>[] = []) => ({ state, lanes, error: '', kinds: [] })
+    const kind = (k: 'packages' | 'tarballs' | 'containers', st: 'not_started' | 'finished') => ({ kind: k, state: st, error: '', url: '' })
+    const partial = (lanes: ReturnType<typeof lane>[]) => ({ ...qa('finished', lanes), kinds: [kind('packages', 'not_started'), kind('tarballs', 'not_started'), kind('containers', 'finished')] })
+    expect(status({ step: 'qa', sync_state: 'success', qa: partial([lane('success')]) })).toContain('Your turn: only the containers QA tests passed; packages and tarballs not tested')
+    expect(status({ step: 'qa', sync_state: 'success', qa: partial([]) })).toContain('only containers QA was started and had no tests; packages and tarballs not tested')
+    expect(status({ step: 'qa', sync_state: 'success', qa: partial([lane('failure')]) })).toContain('QA finished with 1 failed lane, review before releasing; packages and tarballs not tested')
+    expect(status({ step: 'qa', sync_state: 'success', qa: { ...qa('finished', [lane('success')]), kinds: [kind('packages', 'finished'), kind('tarballs', 'finished'), kind('containers', 'finished')] } })).toContain('QA passed, release when ready')
 
     expect(status({ step: 'cutting', pr: 0, pr_url: '', cut: { state: 'queued', url: '' } })).toBe('waiting|Step 2 of 5 · Changelog|Starting the cut on GitHub')
     expect(status({ step: 'cutting', pr: 0, pr_url: '', cut: { state: 'running', url: '' } })).toBe('waiting|Step 2 of 5 · Changelog|Generating the release files and changelogs')

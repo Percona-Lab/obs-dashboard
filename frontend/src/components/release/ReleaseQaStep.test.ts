@@ -51,7 +51,7 @@ describe('ReleaseQaStep', () => {
   })
 
   it('says there are no QA tests when QA finished without a single lane, and lets the user release', async () => {
-    const w = mountQ({ state: 'finished', lanes: [] })
+    const w = mountQ({ state: 'finished', lanes: [], kinds: kinds({ packages: 'nothing', tarballs: 'nothing', containers: 'nothing' }) })
     expect(w.get('[data-testid="qa-none"]').text()).toContain('No QA tests are defined for this release')
     expect(w.find('[data-testid="qa-counts"]').exists()).toBe(false)
     expect(w.find('[data-testid="qa-starting"]').exists()).toBe(false)
@@ -197,6 +197,18 @@ describe('ReleaseQaStep', () => {
     const two = mountQ({ state: 'finished', lanes: [], kinds: kinds({ packages: 'finished', containers: 'finished' }) })
     expect(two.get('[data-testid="qa-partial"]').text()).toBe('Only the packages and containers QA tests were run. Tarballs in this release were not tested.')
     expect(mountQ({ state: 'waiting', lanes: [] }).find('[data-testid="qa-partial"]').exists()).toBe(false)
+  })
+
+  it('does not say nothing is defined while a kind is not started', () => {
+    const some = mountQ({ state: 'finished', lanes: [], kinds: kinds({ containers: 'nothing' }) })
+    expect(some.find('[data-testid="qa-none"]').exists()).toBe(false)
+    const all = mountQ({ state: 'finished', lanes: [], kinds: kinds({ packages: 'nothing', tarballs: 'nothing', containers: 'nothing' }) })
+    expect(all.find('[data-testid="qa-none"]').exists()).toBe(true)
+  })
+
+  it('does not show the partial notice while a kind is still going', () => {
+    const w = mountQ({ state: 'running', lanes: [], kinds: kinds({ containers: 'running' }) })
+    expect(w.find('[data-testid="qa-partial"]').exists()).toBe(false)
   })
 
   it('hides the checkbox row and the notice once every kind was started', () => {

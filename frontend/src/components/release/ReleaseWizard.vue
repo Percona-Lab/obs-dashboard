@@ -7,6 +7,7 @@ import ReleaseQaStep from './ReleaseQaStep.vue'
 import ReleaseRemovals from './ReleaseRemovals.vue'
 import ReleaseRunCards from './ReleaseRunCards.vue'
 import { safeHref } from '../../lib/safeHref'
+import { joinList } from '../../lib/qaKinds'
 import ReleaseSpinner from './ReleaseSpinner.vue'
 import { hasDrafts } from '../../composables/useChangelogDrafts'
 import type { ReleaseState } from '../../types/release'
@@ -122,9 +123,14 @@ const status = computed<Status>(() => {
       if (!q || q.state === 'waiting') return act('approve the QA run')
       if (q.state === 'failure') return fail('QA could not start')
       if (q.state === 'running') return wait('QA is running')
-      if (!q.lanes.length) return act('this release has no QA tests, release when ready')
+      const names = (state: (s: string) => boolean) => joinList((q.kinds ?? []).filter((k) => state(k.state)).map((k) => k.kind))
+      const started = names((s) => s !== 'not_started')
+      const rest = names((s) => s === 'not_started')
+      const partial = !!started && !!rest
+      if (!q.lanes.length) return act(partial ? `only ${started} QA was started and had no tests; ${rest} not tested` : 'this release has no QA tests, release when ready')
       const bad = q.lanes.filter((l) => l.state !== 'success').length
-      return bad ? act(`QA finished with ${bad} failed ${bad === 1 ? 'lane' : 'lanes'}, review before releasing`) : act('QA passed, release when ready')
+      if (bad) return act(`QA finished with ${bad} failed ${bad === 1 ? 'lane' : 'lanes'}, review before releasing${partial ? `; ${rest} not tested` : ''}`)
+      return act(partial ? `only the ${started} QA tests passed; ${rest} not tested` : 'QA passed, release when ready')
     }
     default:
       if (r.final?.state === 'failure') return fail('The final sync failed')

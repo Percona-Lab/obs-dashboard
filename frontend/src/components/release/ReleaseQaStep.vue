@@ -2,6 +2,7 @@
 import { computed, ref } from 'vue'
 import { useRelease } from '../../composables/useRelease'
 import { safeHref } from '../../lib/safeHref'
+import { joinList } from '../../lib/qaKinds'
 import ReleaseSpinner from './ReleaseSpinner.vue'
 import ReleaseConfirm from './ReleaseConfirm.vue'
 import ReleaseRemovals from './ReleaseRemovals.vue'
@@ -31,10 +32,8 @@ const startedKinds = computed(() => kinds.value.filter((k) => k.state !== 'not_s
 const notStartedKinds = computed(() => kinds.value.filter((k) => k.state === 'not_started'))
 const kindFinished = (kind: QAKindName) => kinds.value.some((k) => k.kind === kind && k.state === 'finished')
 const anyKindFailed = computed(() => kinds.value.some((k) => k.state === 'failure'))
-// 'a', 'a and b', 'a, b and c'
-const joinList = (items: string[]) => items.length < 2 ? items.join('') : `${items.slice(0, -1).join(', ')} and ${items[items.length - 1]}`
 const capitalise = (t: string) => t.charAt(0).toUpperCase() + t.slice(1)
-const partialText = computed(() => startedKinds.value.length && notStartedKinds.value.length
+const partialText = computed(() => qa.value?.state === 'finished' && startedKinds.value.length && notStartedKinds.value.length
   ? `Only the ${joinList(startedKinds.value.map((k) => k.kind))} QA tests were run. ${capitalise(joinList(notStartedKinds.value.map((k) => k.kind)))} in this release were not tested.`
   : '')
 // Kinds the user left unticked; every kind starts ticked.
@@ -136,7 +135,7 @@ async function doSkip() {
       <div v-if="qaFailed && !anyKindFailed" data-testid="qa-error" class="rounded-[10px] border border-fail p-3 text-fail"><b>{{ qa.error || 'QA could not start.' }}</b></div>
 
       <div v-if="qa.state === 'running' && !lanes.length" data-testid="qa-starting" role="status" class="flex items-center gap-2 rounded-[10px] border border-border p-3 text-text-secondary"><ReleaseSpinner /><span>Waiting for QA to start</span></div>
-      <div v-else-if="qa.state === 'finished' && !lanes.length" data-testid="qa-none" class="rounded-[10px] border border-border p-3 text-text-secondary">No QA tests are defined for this release, so nothing ran. You can release it.</div>
+      <div v-else-if="qa.state === 'finished' && !lanes.length && !notStartedKinds.length" data-testid="qa-none" class="rounded-[10px] border border-border p-3 text-text-secondary">No QA tests are defined for this release, so nothing ran. You can release it.</div>
       <div v-else-if="!qaFailed || lanes.length" data-testid="qa-counts" class="flex gap-4 text-[13px]">
         <span class="text-ok">{{ passed.length }} passed</span>
         <span class="text-fail">{{ failed.length }} failed</span>

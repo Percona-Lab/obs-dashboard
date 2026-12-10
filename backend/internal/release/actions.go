@@ -508,18 +508,24 @@ func (s *Service) RetryQA(ctx context.Context, email, id, head string) error {
 	if err != nil {
 		return err
 	}
+	relabelled := 0
+	var failure error
 	for _, kind := range failedKinds(r.QA) {
-		if err := s.gh.RemoveLabel(ctx, r.PR, QALabel(kind)); err != nil {
-			return err
+		if failure = s.gh.RemoveLabel(ctx, r.PR, QALabel(kind)); failure != nil {
+			break
 		}
-		if err := s.gh.AddLabel(ctx, r.PR, QALabel(kind)); err != nil {
-			return err
+		if failure = s.gh.AddLabel(ctx, r.PR, QALabel(kind)); failure != nil {
+			break
 		}
+		relabelled++
+	}
+	if failure != nil && relabelled == 0 {
+		return failure
 	}
 	s.noteRetry(auditRetryQA, id)
 	s.record(email, auditRetryQA, r, "")
 	s.Invalidate()
-	return nil
+	return failure
 }
 
 // failedKinds lists the kinds of qa in state failure, in canonical order.
