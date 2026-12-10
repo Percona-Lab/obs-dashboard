@@ -898,7 +898,11 @@ func (s *Service) build(ctx context.Context, c candidate, cutRuns, releaseRuns [
 	}
 
 	for _, a := range audit {
-		rel.Actions = append(rel.Actions, AuditEntry{At: a.At, Email: a.Email, Action: a.Action})
+		entry := AuditEntry{At: a.At, Email: a.Email, Action: a.Action}
+		if a.Action == auditApproveQA {
+			entry.Detail = a.Detail
+		}
+		rel.Actions = append(rel.Actions, entry)
 		if a.Action == auditCut && rel.StartedAt == nil {
 			at := a.At
 			rel.StartedBy, rel.StartedAt = a.Email, &at

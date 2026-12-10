@@ -26,6 +26,7 @@ type stubRelease struct {
 	more  bool  // returned by History
 	email string
 	calls []string
+	kinds []string // ApproveQA's kinds
 
 	freeze       []release.UnitFreeze // returned by FreezeStates
 	freezeEmail  string               // email SetFreeze was called with
@@ -63,7 +64,8 @@ func (s *stubRelease) ApproveChangelog(ctx context.Context, email, id, head stri
 func (s *stubRelease) RetrySync(ctx context.Context, email, id, head string) error {
 	return s.rec("retry-sync", ctx)
 }
-func (s *stubRelease) ApproveQA(ctx context.Context, email, id, head string) error {
+func (s *stubRelease) ApproveQA(ctx context.Context, email, id, head string, kinds []string) error {
+	s.kinds = kinds
 	return s.rec("approve-qa", ctx)
 }
 func (s *stubRelease) RetryQA(ctx context.Context, email, id, head string) error {
@@ -384,6 +386,15 @@ func TestReleaseHistoryReportsMore(t *testing.T) {
 		if rec.Code != 200 || strings.TrimSpace(rec.Body.String()) != want {
 			t.Errorf("more=%v: %d %s, want %s", more, rec.Code, rec.Body, want)
 		}
+	}
+}
+
+func TestReleaseApproveQARoute(t *testing.T) {
+	st := &stubRelease{}
+	h, sid := releaseRouter(t, st)
+	rec := relCall(h, "POST", "/api/release/releases/r1/approve-qa", `{"head":"h","kinds":["containers"]}`, dashOrigin, sid)
+	if rec.Code != 204 || len(st.calls) != 1 || st.calls[0] != "approve-qa" || len(st.kinds) != 1 || st.kinds[0] != "containers" {
+		t.Fatalf("%d %v %v", rec.Code, st.calls, st.kinds)
 	}
 }
 

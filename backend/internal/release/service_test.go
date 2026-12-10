@@ -1351,7 +1351,7 @@ func TestSnapshotHeldRecut(t *testing.T) {
 		"reset":      resetErr,
 		"approve":    fx.svc.ApproveChangelog(ctx, actor, relID, testHead),
 		"retry sync": fx.svc.RetrySync(ctx, actor, relID, testHead),
-		"approve qa": fx.svc.ApproveQA(ctx, actor, relID, testHead),
+		"approve qa": fx.svc.ApproveQA(ctx, actor, relID, testHead, []string{"packages"}),
 		"release":    fx.svc.Release(ctx, actor, relID, testHead, true),
 		"recut":      fx.svc.Recut(ctx, actor, relID, testHead),
 	} {
@@ -1871,7 +1871,7 @@ func TestSnapshotUnitPopulatedNowhereFailsTheSync(t *testing.T) {
 	}
 	// QA cannot be approved, and the sync can be retried.
 	ctx := context.Background()
-	if err := fx.svc.ApproveQA(ctx, actor, rel.ID, rel.HeadSHA); !errors.Is(err, ErrConflict) {
+	if err := fx.svc.ApproveQA(ctx, actor, rel.ID, rel.HeadSHA, []string{"packages"}); !errors.Is(err, ErrConflict) {
 		t.Errorf("ApproveQA: err = %v, want a conflict", err)
 	}
 	if err := fx.svc.RetrySync(ctx, actor, rel.ID, rel.HeadSHA); err != nil {

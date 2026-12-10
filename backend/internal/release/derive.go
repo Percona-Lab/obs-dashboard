@@ -215,7 +215,7 @@ func SyncCards(f Facts) (string, []InstanceCard, *Run) {
 		}
 	}
 	// Only the CDN jobs of the sync run itself count here; those of the run
-	// the qa-release label starts belong to QA.
+	// the QA labels start belong to QA.
 	for _, j := range jobs {
 		inst, ok := InstanceOf(j.Name, JobCDNPrefix)
 		if !ok {

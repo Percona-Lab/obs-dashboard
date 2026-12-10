@@ -404,22 +404,67 @@ func (s *Service) RetrySync(ctx context.Context, email, id, head string) error {
 	return nil
 }
 
-// ApproveQA starts the QA lanes.
-func (s *Service) ApproveQA(ctx context.Context, email, id, head string) error {
+// ApproveQA starts QA for the given kinds, one label each, in canonical order
+// whatever the order of the request. A kind can be started while another runs
+// or has finished, but not one that is already started.
+func (s *Service) ApproveQA(ctx context.Context, email, id, head string, kinds []string) error {
 	s.actMu.Lock()
 	defer s.actMu.Unlock()
 	r, err := s.guard(ctx, id, head, func(r Release) bool {
-		return r.Step == StepQA && r.PR != 0 && r.QA != nil && r.QA.State == "waiting"
+		return r.Step == StepQA && r.PR != 0 && r.QA != nil
 	})
 	if err != nil {
 		return err
 	}
-	if err := s.gh.AddLabel(ctx, r.PR, LabelQA); err != nil {
+	chosen, err := startableKinds(r.QA.Kinds, kinds)
+	if err != nil {
 		return err
 	}
-	s.record(email, auditApproveQA, r, "")
+	var added []string
+	for _, kind := range chosen {
+		if err := s.gh.AddLabel(ctx, r.PR, QALabel(kind)); err != nil {
+			if len(added) > 0 {
+				s.record(email, auditApproveQA, r, strings.Join(added, " "))
+				s.Invalidate()
+			}
+			return err
+		}
+		added = append(added, kind)
+	}
+	s.record(email, auditApproveQA, r, strings.Join(added, " "))
 	s.Invalidate()
 	return nil
+}
+
+// startableKinds checks the requested kinds against the state of the release
+// and returns them in canonical order. Each must be known, named once and not
+// started (a labelled kind is never not_started; one a run already tested
+// would be a whole-kind re-run).
+func startableKinds(state []QAKind, requested []string) ([]string, error) {
+	if len(requested) == 0 {
+		return nil, fmt.Errorf("%w: choose at least one QA kind", ErrBadRequest)
+	}
+	want := map[string]bool{}
+	for _, k := range requested {
+		if QALabel(k) == "" {
+			return nil, fmt.Errorf("%w: unknown QA kind %q", ErrBadRequest, k)
+		}
+		if want[k] {
+			return nil, fmt.Errorf("%w: QA kind %q named twice", ErrBadRequest, k)
+		}
+		want[k] = true
+	}
+	var out []string
+	for _, k := range state {
+		if !want[k.Kind] {
+			continue
+		}
+		if k.State != "not_started" {
+			return nil, fmt.Errorf("%w: QA for %s has already started", ErrBadRequest, k.Kind)
+		}
+		out = append(out, k.Kind)
+	}
+	return out, nil
 }
 
 // skipQAComment is left on the release PR when QA is skipped. It does not name
@@ -449,8 +494,8 @@ func (s *Service) SkipQA(ctx context.Context, email, id, head string) error {
 	return nil
 }
 
-// RetryQA starts QA again after it failed to start (the CDN wait or the lane
-// matrix failed): the qa-release label comes off and goes back on.
+// RetryQA starts QA again for the kinds that failed (the CDN wait or the lane
+// matrix failed): the label of each failed kind comes off and goes back on.
 func (s *Service) RetryQA(ctx context.Context, email, id, head string) error {
 	s.actMu.Lock()
 	defer s.actMu.Unlock()
@@ -458,21 +503,34 @@ func (s *Service) RetryQA(ctx context.Context, email, id, head string) error {
 		return err
 	}
 	r, err := s.guard(ctx, id, head, func(r Release) bool {
-		return r.Step == StepQA && r.PR != 0 && r.QA != nil && r.QA.State == "failure"
+		return r.Step == StepQA && r.PR != 0 && r.QA != nil && len(failedKinds(r.QA)) > 0
 	})
 	if err != nil {
 		return err
 	}
-	if err := s.gh.RemoveLabel(ctx, r.PR, LabelQA); err != nil {
-		return err
-	}
-	if err := s.gh.AddLabel(ctx, r.PR, LabelQA); err != nil {
-		return err
+	for _, kind := range failedKinds(r.QA) {
+		if err := s.gh.RemoveLabel(ctx, r.PR, QALabel(kind)); err != nil {
+			return err
+		}
+		if err := s.gh.AddLabel(ctx, r.PR, QALabel(kind)); err != nil {
+			return err
+		}
 	}
 	s.noteRetry(auditRetryQA, id)
 	s.record(email, auditRetryQA, r, "")
 	s.Invalidate()
 	return nil
+}
+
+// failedKinds lists the kinds of qa in state failure, in canonical order.
+func failedKinds(qa *QA) []string {
+	var out []string
+	for _, k := range qa.Kinds {
+		if k.State == "failure" {
+			out = append(out, k.Kind)
+		}
+	}
+	return out
 }
 
 // RerunQA runs failed QA lanes again, each on its own run: the lane named
@@ -562,7 +620,11 @@ func (s *Service) Recut(ctx context.Context, email, id, head string) error {
 		return err
 	}
 	if r.PR != 0 {
-		for _, label := range []string{LabelSync, LabelQA} {
+		labels := []string{LabelSync}
+		for _, kind := range QAKinds {
+			labels = append(labels, QALabel(kind))
+		}
+		for _, label := range labels {
 			if err := s.gh.RemoveLabel(ctx, r.PR, label); err != nil {
 				return err
 			}

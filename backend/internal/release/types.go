@@ -118,6 +118,9 @@ type AuditEntry struct {
 	At     time.Time `json:"at"`
 	Email  string    `json:"email"`
 	Action string    `json:"action"`
+	// Detail is the kinds started, space-separated, for approve_qa; "" for
+	// every other action.
+	Detail string `json:"detail"`
 }
 
 type Release struct {

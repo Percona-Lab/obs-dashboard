@@ -16,7 +16,6 @@ const (
 	ActionFreeze    = "freeze"
 	ActionUnfreeze  = "unfreeze"
 	LabelSync       = "obs-sync"
-	LabelQA         = "qa-release"
 
 	LabelQAPackages   = "qa-release-packages"
 	LabelQATarballs   = "qa-release-tarballs"
