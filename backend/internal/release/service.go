@@ -898,7 +898,11 @@ func (s *Service) build(ctx context.Context, c candidate, cutRuns, releaseRuns [
 	}
 
 	for _, a := range audit {
-		rel.Actions = append(rel.Actions, AuditEntry{At: a.At, Email: a.Email, Action: a.Action})
+		entry := AuditEntry{At: a.At, Email: a.Email, Action: a.Action}
+		if a.Action == auditApproveQA {
+			entry.Detail = a.Detail
+		}
+		rel.Actions = append(rel.Actions, entry)
 		if a.Action == auditCut && rel.StartedAt == nil {
 			at := a.At
 			rel.StartedBy, rel.StartedAt = a.Email, &at
@@ -1046,35 +1050,39 @@ func (s *Service) readHead(ctx context.Context, f *Facts, rel *Release) error {
 		}
 	}
 
-	qaLabel := hasLabel(p, LabelQA)
-	if qaLabel {
-		if run := QARun(*f); run != nil {
-			// One request per lane, and a QA run has well over a hundred:
-			// read in turn they alone take about a minute.
-			var wg sync.WaitGroup
-			var mu sync.Mutex
-			slots := make(chan struct{}, laneParallel)
-			for _, j := range f.Jobs[run.ID] {
-				if !isLane(j) {
-					continue
-				}
-				wg.Add(1)
-				slots <- struct{}{}
-				go func() {
-					defer wg.Done()
-					defer func() { <-slots }()
-					// A lane without its Jenkins link falls back to the job page.
-					if anns, err := s.annotationsOf(ctx, j); err == nil {
-						mu.Lock()
-						f.Annotations[j.ID] = anns
-						mu.Unlock()
-					}
-				}()
+	// One request per lane, and a QA run has well over a hundred: read in
+	// turn they alone take about a minute.
+	var wg sync.WaitGroup
+	var mu sync.Mutex
+	slots := make(chan struct{}, laneParallel)
+	seen := map[int64]bool{}
+	kindRuns := QAKindRuns(*f)
+	for _, kind := range QAKinds {
+		run := kindRuns[kind]
+		if run == nil || seen[run.ID] {
+			continue
+		}
+		seen[run.ID] = true
+		for _, j := range f.Jobs[run.ID] {
+			if !isLane(j) {
+				continue
 			}
-			wg.Wait()
+			wg.Add(1)
+			slots <- struct{}{}
+			go func() {
+				defer wg.Done()
+				defer func() { <-slots }()
+				// A lane without its Jenkins link falls back to the job page.
+				if anns, err := s.annotationsOf(ctx, j); err == nil {
+					mu.Lock()
+					f.Annotations[j.ID] = anns
+					mu.Unlock()
+				}
+			}()
 		}
 	}
-	qa := QALanes(*f, rel.Units, qaLabel)
+	wg.Wait()
+	qa := QALanes(*f, rel.Units)
 	rel.QA = &qa
 	return nil
 }

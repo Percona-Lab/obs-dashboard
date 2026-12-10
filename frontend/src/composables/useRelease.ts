@@ -2,7 +2,7 @@ import { ref, watch, type Ref, type WatchStopHandle } from 'vue'
 import { handleUnauthorized } from './useAuth'
 import { errorText } from './http'
 import { pruneDrafts } from './useChangelogDrafts'
-import type { FreezeAction, HistoryPage, ReleaseAction, Snapshot, UnitFreeze, UnitRow } from '../types/release'
+import type { FreezeAction, HistoryPage, QAKindName, ReleaseAction, Snapshot, UnitFreeze, UnitRow } from '../types/release'
 
 export const RELEASE_POLL_MS = 15_000
 const CONFLICT_NOTICE = 'This release changed. The view has been refreshed.'
@@ -123,7 +123,7 @@ function shown(id: string): string | undefined {
   if (!r) return undefined
   return JSON.stringify([
     r.step, r.head_sha, r.cut?.state, r.sync_state, r.sync?.map((c) => c.state),
-    r.qa?.state, r.qa?.skipped, r.qa?.lanes?.length, r.final?.state,
+    r.qa?.state, r.qa?.skipped, r.qa?.lanes?.length, r.qa?.kinds?.map((k) => k.state), r.final?.state,
   ])
 }
 
@@ -193,8 +193,9 @@ async function resetChangelog(id: string, head: string, unit: string): Promise<b
   return (await send('reset-changelog', 'POST', `/releases/${encodeURIComponent(id)}/changelog/reset`, { head, unit }, id)) !== null
 }
 
-async function act(id: string, action: ReleaseAction, head: string, confirmFailed = false): Promise<boolean> {
-  return (await send(action, 'POST', `/releases/${encodeURIComponent(id)}/${action}`, { head, confirm_failed: confirmFailed }, id)) !== null
+async function act(id: string, action: ReleaseAction, head: string, confirmFailed = false, kinds?: QAKindName[]): Promise<boolean> {
+  const body = kinds ? { head, confirm_failed: confirmFailed, kinds } : { head, confirm_failed: confirmFailed }
+  return (await send(action, 'POST', `/releases/${encodeURIComponent(id)}/${action}`, body, id)) !== null
 }
 
 // setFreeze freezes or unfreezes the units on every instance, then reloads the freeze state.

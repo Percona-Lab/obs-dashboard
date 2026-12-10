@@ -16,6 +16,11 @@ new variable or setting belongs under `### Added` or `### Changed`.
 
 ## [Unreleased]
 
+### Changed
+
+- Release QA is started per kind. The QA step of a release has checkboxes for Packages, Tarballs and Containers, all ticked by default, instead of the single "Approve & run QA" button. Each started kind shows its own state and lanes. After QA ran for only some kinds, the step, the release confirmation and the status line say which kinds were not tested; the release stays allowed, and the kinds not yet started can be run later without repeating the others. "Retry QA" restarts only the kinds that failed to start.
+- This follows `percona/obs-packaging`, which replaced the `qa-release` label with `qa-release-packages`, `qa-release-tarballs` and `qa-release-containers`. Earlier dashboard versions cannot start release QA against it: their "Approve & run QA" adds a label that no longer does anything.
+
 ## [0.3.3] - 2026-12-07
 
 ### Fixed

@@ -35,20 +35,22 @@ type fakeGitHub struct {
 
 	calls        []string
 	err          error
-	hasClosedErr error            // returned by HasClosedPull only
-	commentErr   error            // returned by Comment only
-	deleteErr    error            // returned by DeleteBranch only
-	closeErr     error            // returned by ClosePull only
-	createErr    error            // returned by CreatePull only
-	approveErr   error            // returned by ApproveRun only
-	rerunErr     error            // returned by RerunJob and RerunFailedJobs only
-	fileErrs     map[string]error // "ref:path" -> error File returns for it
-	jobsErrs     map[int64]error  // run id -> error Jobs returns for it
-	jobsPair     chan struct{}    // when non-nil, a Jobs call waits for another to be in flight
-	annPair      chan struct{}    // the same for Annotations
-	nextPR       int
-	block        chan struct{} // when non-nil, Branches waits for it to close
-	now          func() time.Time
+	hasClosedErr error // returned by HasClosedPull only
+	commentErr   error // returned by Comment only
+	// failAddLabelAt makes the nth AddLabel call (1-based) fail; 0 never.
+	failAddLabelAt int
+	deleteErr      error            // returned by DeleteBranch only
+	closeErr       error            // returned by ClosePull only
+	createErr      error            // returned by CreatePull only
+	approveErr     error            // returned by ApproveRun only
+	rerunErr       error            // returned by RerunJob and RerunFailedJobs only
+	fileErrs       map[string]error // "ref:path" -> error File returns for it
+	jobsErrs       map[int64]error  // run id -> error Jobs returns for it
+	jobsPair       chan struct{}    // when non-nil, a Jobs call waits for another to be in flight
+	annPair        chan struct{}    // the same for Annotations
+	nextPR         int
+	block          chan struct{} // when non-nil, Branches waits for it to close
+	now            func() time.Time
 }
 
 var _ GitHub = (*fakeGitHub)(nil)
@@ -108,6 +110,17 @@ func (f *fakeGitHub) setErr(err error) {
 func (f *fakeGitHub) callsOf(method string) []string {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	var out []string
+	for _, c := range f.calls {
+		if c == method || strings.HasPrefix(c, method+" ") {
+			out = append(out, c)
+		}
+	}
+	return out
+}
+
+// callsOfLocked is callsOf for callers that hold the lock.
+func (f *fakeGitHub) callsOfLocked(method string) []string {
 	var out []string
 	for _, c := range f.calls {
 		if c == method || strings.HasPrefix(c, method+" ") {
@@ -264,6 +277,9 @@ func (f *fakeGitHub) AddLabel(ctx context.Context, number int, label string) err
 	defer f.mu.Unlock()
 	if err != nil {
 		return err
+	}
+	if f.failAddLabelAt > 0 && len(f.callsOfLocked("AddLabel")) == f.failAddLabelAt {
+		return fakeConflict("label")
 	}
 	i := f.openIndex(number)
 	if i < 0 {

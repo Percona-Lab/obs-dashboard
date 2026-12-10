@@ -16,8 +16,18 @@ const (
 	ActionFreeze    = "freeze"
 	ActionUnfreeze  = "unfreeze"
 	LabelSync       = "obs-sync"
-	LabelQA         = "qa-release"
-	BranchPrefix    = "release/"
+
+	LabelQAPackages   = "qa-release-packages"
+	LabelQATarballs   = "qa-release-tarballs"
+	LabelQAContainers = "qa-release-containers"
+	KindPackages      = "packages"
+	KindTarballs      = "tarballs"
+	KindContainers    = "containers"
+	// JobQAKindsPrefix starts the name of the job every QA run has; the kinds
+	// it tests follow, comma-separated.
+	JobQAKindsPrefix = "Release QA kinds: "
+
+	BranchPrefix = "release/"
 	// ActorActions is the actor of what a workflow does with its own token:
 	// the cut pushes the release branch as it.
 	ActorActions = "github-actions[bot]"
@@ -26,17 +36,42 @@ const (
 	JobPopulatePrefix = "Populate pre-release (" // + instance + ")"
 	JobCDNPrefix      = "Wait for download CDN ("
 	JobLanePrefix     = "Release / OBS QA / "
-	// JobQAPrefix starts the name of every job of the QA fan-out, lanes or
-	// not ("Release" is the caller job in obs-release-pr.yml).
-	JobQAPrefix     = "Release / "
-	JobCopyPrefix   = "Release to OBS ("
-	JobFinalize     = "Publish GitHub releases and delete the pre-release"
-	JobDeletePrefix = "Delete the pre-release ("
+	JobCopyPrefix     = "Release to OBS ("
+	JobFinalize       = "Publish GitHub releases and delete the pre-release"
+	JobDeletePrefix   = "Delete the pre-release ("
 
 	AnnotationJenkins    = "Jenkins build"        // message: "<release project> <url>"
 	ArtifactChangelogs   = "generated-changelogs" // one file changelogs.json: {"<unit root>": "<section>"}
 	ArtifactReportPrefix = "prerelease-report-"   // + instance; JSON list of {project, outcome, removals[]}
 )
+
+// QAKinds are the QA kinds in canonical order.
+var QAKinds = []string{KindPackages, KindTarballs, KindContainers}
+
+// QALabel is the PR label that starts QA of kind; "" for an unknown kind.
+func QALabel(kind string) string {
+	switch kind {
+	case KindPackages:
+		return LabelQAPackages
+	case KindTarballs:
+		return LabelQATarballs
+	case KindContainers:
+		return LabelQAContainers
+	}
+	return ""
+}
+
+// KindOfProject is the QA kind of an OBS project: containers when the project
+// is or is under a ":containers" subproject (checked first), tarballs likewise
+// for ":tarballs", packages otherwise.
+func KindOfProject(project string) string {
+	for _, kind := range []string{KindContainers, KindTarballs} {
+		if strings.HasSuffix(project, ":"+kind) || strings.Contains(project, ":"+kind+":") {
+			return kind
+		}
+	}
+	return KindPackages
+}
 
 // CutRunName is the display name of the cut workflow run for branch.
 func CutRunName(branch string) string { return "Cut " + branch }

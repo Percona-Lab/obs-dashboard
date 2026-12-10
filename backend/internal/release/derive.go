@@ -136,11 +136,6 @@ func isLane(j Job) bool {
 	return strings.HasPrefix(j.Name, JobLanePrefix) && !isSkipped(j)
 }
 
-// isQAFanOut reports a job of the QA fan-out that ran, lane or not.
-func isQAFanOut(j Job) bool {
-	return strings.HasPrefix(j.Name, JobQAPrefix) && !isSkipped(j)
-}
-
 func isCDN(j Job) bool {
 	_, ok := InstanceOf(j.Name, JobCDNPrefix)
 	return ok && !isSkipped(j)
@@ -220,7 +215,7 @@ func SyncCards(f Facts) (string, []InstanceCard, *Run) {
 		}
 	}
 	// Only the CDN jobs of the sync run itself count here; those of the run
-	// the qa-release label starts belong to QA.
+	// the QA labels start belong to QA.
 	for _, j := range jobs {
 		inst, ok := InstanceOf(j.Name, JobCDNPrefix)
 		if !ok {
@@ -253,51 +248,178 @@ func SyncCards(f Facts) (string, []InstanceCard, *Run) {
 	return string(StateRunning), cards, run
 }
 
-// QARun returns the run QA is read from: the newest run for the head that has
-// lane or CDN jobs, else the newest run created after the sync run (the run
-// the qa-release label started, before it has such jobs or when it never got
-// that far). nil when there is none.
-func QARun(f Facts) *Run {
-	runs := headRuns(f)
-	for i := range runs {
-		jobs := f.Jobs[runs[i].ID]
-		if hasJob(jobs, isLane) || hasJob(jobs, isCDN) {
-			return &runs[i]
-		}
-	}
-	_, _, sync := SyncCards(f)
-	if sync == nil || len(runs) == 0 {
+// kindsOfJob returns the known kinds a successful "Release QA kinds: <list>"
+// job names; nil for any other job, or when it names no known kind.
+func kindsOfJob(j Job) []string {
+	if j.Status != "completed" || j.Conclusion != "success" || !strings.HasPrefix(j.Name, JobQAKindsPrefix) {
 		return nil
 	}
-	if runs[0].ID != sync.ID && newer(runs[0], *sync) {
-		return &runs[0]
+	named := map[string]bool{}
+	for _, k := range strings.Split(strings.TrimPrefix(j.Name, JobQAKindsPrefix), ",") {
+		named[strings.TrimSpace(k)] = true
 	}
-	return nil
+	var out []string
+	for _, k := range QAKinds {
+		if named[k] {
+			out = append(out, k)
+		}
+	}
+	return out
 }
 
-// QALanes derives the QA state and lanes from QARun. The state is "failure"
-// when a CDN wait job failed, or when the run ended in failure without a
-// single lane.
-func QALanes(f Facts, units []UnitState, hasQALabel bool) QA {
-	qa := QA{State: "waiting", Lanes: []Lane{}}
-	if !hasQALabel {
-		return qa
-	}
-	qa.State = "running"
-	run := QARun(f)
-	if run == nil {
-		return qa
-	}
-	qa.URL, qa.runID = run.HTMLURL, run.ID
-	cdnFailed := false
+// runKinds returns the kinds the kinds jobs of run name.
+func runKinds(f Facts, run Run) map[string]bool {
+	named := map[string]bool{}
 	for _, j := range f.Jobs[run.ID] {
-		if isCDN(j) && jobState(j) == StateFailure {
-			cdnFailed = true
+		for _, k := range kindsOfJob(j) {
+			named[k] = true
 		}
+	}
+	return named
+}
+
+// QAKindRuns returns, per kind, the newest run for the head whose kinds job
+// names it. A kind no run names has no entry.
+func QAKindRuns(f Facts) map[string]*Run {
+	out := map[string]*Run{}
+	runs := headRuns(f)
+	for i := range runs {
+		for k := range runKinds(f, runs[i]) {
+			if out[k] == nil {
+				out[k] = &runs[i]
+			}
+		}
+	}
+	return out
+}
+
+// strayRuns returns the runs for the head created after the sync run that
+// name no kind: runs that died before deciding on QA. Newest first. There is
+// none without a sync run.
+func strayRuns(f Facts) []Run {
+	_, _, sync := SyncCards(f)
+	if sync == nil {
+		return nil
+	}
+	var out []Run
+	for _, r := range headRuns(f) {
+		if r.ID != sync.ID && newer(r, *sync) && len(runKinds(f, r)) == 0 {
+			out = append(out, r)
+		}
+	}
+	return out
+}
+
+// laneProject returns the project of a lane job name: the text between the
+// lane prefix and the first " / ".
+func laneProject(name string) string {
+	rest := strings.TrimPrefix(name, JobLanePrefix)
+	if i := strings.Index(rest, " / "); i >= 0 {
+		return rest[:i]
+	}
+	return rest
+}
+
+// QALanes derives the QA state, per kind and overall, and the lanes. Each
+// kind is read from its own run (see QAKindRuns).
+func QALanes(f Facts, units []UnitState) QA {
+	qa := QA{Lanes: []Lane{}, Kinds: []QAKind{}}
+	runs := QAKindRuns(f)
+	var failedStray *Run
+	var goingStray *Run
+	for _, r := range strayRuns(f) {
+		if r.Status != "completed" {
+			if goingStray == nil {
+				goingStray = &r
+			}
+		} else if runFailed(r) && failedStray == nil {
+			failedStray = &r
+		}
+	}
+	for _, kind := range QAKinds {
+		k := QAKind{Kind: kind, State: "not_started"}
+		run := runs[kind]
+		if run == nil {
+			switch {
+			case !hasLabel(f.Pull, QALabel(kind)):
+			case failedStray != nil && goingStray == nil:
+				k.State, k.Error, k.URL = "failure", qaErrStart, failedStray.HTMLURL
+			default:
+				k.State = "starting"
+			}
+			qa.Kinds = append(qa.Kinds, k)
+			continue
+		}
+		k.URL = run.HTMLURL
+		lanes := runLanes(f, units, *run)
+		cdnFailed := false
+		own := 0
+		for _, j := range f.Jobs[run.ID] {
+			if isCDN(j) && jobState(j) == StateFailure {
+				cdnFailed = true
+			}
+		}
+		for _, l := range lanes {
+			if l.Kind == kind {
+				own++
+				qa.Lanes = append(qa.Lanes, l)
+			}
+		}
+		switch {
+		case cdnFailed:
+			k.State, k.Error = "failure", qaErrCDN
+		case len(lanes) == 0 && runFailed(*run):
+			k.State, k.Error = "failure", qaErrStart
+		case run.Status != "completed":
+			k.State = "running"
+		case own > 0:
+			k.State = "finished"
+		default:
+			k.State = "nothing"
+		}
+		// A retry in progress: a stray run still going, newer than the run
+		// the failure comes from, is the kind starting again.
+		if k.State == "failure" && goingStray != nil && hasLabel(f.Pull, QALabel(kind)) && newer(*goingStray, *run) {
+			k.State, k.Error, k.URL = "starting", "", goingStray.HTMLURL
+		}
+		qa.Kinds = append(qa.Kinds, k)
+	}
+	qa.State = "finished"
+	going, failed := false, ""
+	waiting := true
+	for _, k := range qa.Kinds {
+		if k.State != "not_started" {
+			waiting = false
+		}
+		if k.State == "starting" || k.State == "running" {
+			going = true
+		}
+		if k.State == "failure" && failed == "" {
+			failed = k.Error
+		}
+	}
+	switch {
+	case waiting:
+		qa.State = "waiting"
+	case going:
+		qa.State = "running"
+	case failed != "":
+		qa.State, qa.Error = "failure", failed
+	}
+	return qa
+}
+
+// runLanes returns the lanes of run, in job order, with their kind.
+func runLanes(f Facts, units []UnitState, run Run) []Lane {
+	var out []Lane
+	for _, j := range f.Jobs[run.ID] {
 		if !isLane(j) {
 			continue
 		}
-		l := Lane{Name: strings.TrimPrefix(j.Name, JobLanePrefix), URL: j.HTMLURL, State: jobState(j), jobID: j.ID}
+		l := Lane{
+			Name: strings.TrimPrefix(j.Name, JobLanePrefix), Kind: KindOfProject(laneProject(j.Name)),
+			URL: j.HTMLURL, State: jobState(j), jobID: j.ID, runID: run.ID, runDone: run.Status == "completed",
+		}
 		for _, a := range f.Annotations[j.ID] {
 			if a.Title != AnnotationJenkins {
 				continue
@@ -310,21 +432,9 @@ func QALanes(f Facts, units []UnitState, hasQALabel bool) QA {
 			l.JenkinsURL = parts[1]
 			break
 		}
-		qa.Lanes = append(qa.Lanes, l)
+		out = append(out, l)
 	}
-	switch {
-	case cdnFailed:
-		qa.State, qa.Error = "failure", qaErrCDN
-	case len(qa.Lanes) == 0 && runFailed(*run):
-		qa.State, qa.Error = "failure", qaErrStart
-	case len(qa.Lanes) > 0 && run.Status == "completed":
-		qa.State = "finished"
-	case run.Status == "completed" && hasJob(f.Jobs[run.ID], isQAFanOut):
-		// The fan-out ran and declared no lane: the release has no QA
-		// tests. Nothing to wait for.
-		qa.State = "finished"
-	}
-	return qa
+	return out
 }
 
 // unitFor returns the unit whose ReleaseProject equals project or is a

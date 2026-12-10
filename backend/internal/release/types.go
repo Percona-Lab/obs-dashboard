@@ -69,21 +69,30 @@ type Lane struct {
 	JenkinsURL string   `json:"jenkins_url"`
 	URL        string   `json:"url"`
 	State      RunState `json:"state"`
+	Kind       string   `json:"kind"`
 
-	jobID int64 // the GitHub job of the lane, to run it again
+	jobID   int64 // the GitHub job of the lane, to run it again
+	runID   int64 // the run of the job, to run its failed jobs again
+	runDone bool  // the run has completed; GitHub runs jobs again only then
+}
+
+// QAKind is the QA state of one kind.
+type QAKind struct {
+	Kind  string `json:"kind"`
+	State string `json:"state"` // not_started | starting | running | finished | nothing | failure
+	Error string `json:"error"` // set with state failure
+	URL   string `json:"url"`   // the kind's run; "" while none
 }
 
 type QA struct {
-	State string `json:"state"` // waiting | running | finished | failure
-	Lanes []Lane `json:"lanes"`
-	URL   string `json:"url"`   // the QA run; "" while none is known
-	Error string `json:"error"` // why QA could not run; set with state failure
+	State string   `json:"state"` // waiting | running | finished | failure
+	Lanes []Lane   `json:"lanes"`
+	Kinds []QAKind `json:"kinds"`
+	Error string   `json:"error"` // why QA could not run; set with state failure
 	// Skipped says a user chose to release this head of the PR without QA.
 	// The release may then be made whatever State is.
 	Skipped   bool   `json:"skipped"`
 	SkippedBy string `json:"skipped_by"` // who skipped; "" unless Skipped
-
-	runID int64 // the QA run, to run its failed jobs again; 0 while none is known
 }
 
 type Final struct {
@@ -109,6 +118,9 @@ type AuditEntry struct {
 	At     time.Time `json:"at"`
 	Email  string    `json:"email"`
 	Action string    `json:"action"`
+	// Detail is the kinds started, space-separated, for approve_qa; "" for
+	// every other action.
+	Detail string `json:"detail"`
 }
 
 type Release struct {

@@ -31,15 +31,17 @@ func (fx *svcFixture) atChangelog(labels ...string) {
 	fx.withPR(labels...)
 }
 
-// atQA sets up a release at the qa step; lanes are given as job conclusions
-// by lane name, "" meaning no QA label yet.
+// atQA sets up a release at the qa step with the packages kind started (or
+// not, without qaLabel); its lanes are the given jobs.
 func (fx *svcFixture) atQA(qaLabel bool, runStatus string, lanes ...Job) {
 	labels := []string{LabelSync}
+	jobs := []Job{populateJob(100, "obs", "completed", "success")}
 	if qaLabel {
-		labels = append(labels, LabelQA)
+		labels = append(labels, LabelQAPackages)
+		jobs = append(jobs, kj("packages"))
 	}
 	fx.atChangelog(labels...)
-	jobs := append([]Job{populateJob(100, "obs", "completed", "success")}, lanes...)
+	jobs = append(jobs, lanes...)
 	conclusion := ""
 	if runStatus == "completed" {
 		conclusion = "success"
@@ -272,21 +274,124 @@ func TestActionRetrySyncOnlyWhenFailed(t *testing.T) {
 	fx.wantNoWrites(t)
 }
 
-func TestActionApproveQA(t *testing.T) {
+func TestActionApproveQAKinds(t *testing.T) {
 	fx := newFixture(t)
 	fx.atQA(false, "completed")
-	if err := fx.svc.ApproveQA(context.Background(), actor, "20261111T143210", testHead); err != nil {
+	if err := fx.svc.ApproveQA(context.Background(), actor, relID, testHead, []string{"containers", "packages"}); err != nil {
 		t.Fatal(err)
 	}
-	if got := fx.gh.callsOf("AddLabel"); len(got) != 1 || got[0] != "AddLabel 415 qa-release" {
+	want := []string{"AddLabel 415 qa-release-packages", "AddLabel 415 qa-release-containers"}
+	if got := fx.gh.callsOf("AddLabel"); strings.Join(got, "|") != strings.Join(want, "|") {
+		t.Errorf("AddLabel = %v, want %v", got, want)
+	}
+	if a := fx.wantOneAudit(t, "approve_qa"); a.Detail != "packages containers" {
+		t.Errorf("detail = %q", a.Detail)
+	}
+	rel := fx.oneRelease(t)
+	if n := len(rel.Actions); n != 1 || rel.Actions[0].Detail != "packages containers" {
+		t.Errorf("release actions = %+v", rel.Actions)
+	}
+}
+
+func TestActionApproveQARemainingKinds(t *testing.T) {
+	fx := newFixture(t)
+	fx.atChangelog(LabelSync, LabelQAContainers)
+	fx.withPRRun("completed", "success", populateJob(100, "obs", "completed", "success"), kj("containers"),
+		lj(200, "ppg:releases:18:containers", "ubi9", "completed", "success"))
+	if err := fx.svc.ApproveQA(context.Background(), actor, relID, testHead, []string{"packages", "tarballs"}); err != nil {
+		t.Fatal(err)
+	}
+	if got := fx.gh.callsOf("AddLabel"); len(got) != 2 {
 		t.Errorf("AddLabel = %v", got)
 	}
 	fx.wantOneAudit(t, "approve_qa")
+}
 
-	fx = newFixture(t)
-	fx.atQA(true, "in_progress", Job{ID: 200, Name: JobLanePrefix + "packages / pg_tde", Status: "in_progress"})
-	if err := fx.svc.ApproveQA(context.Background(), actor, "20261111T143210", testHead); !errors.Is(err, ErrConflict) {
-		t.Fatalf("after QA started: err = %v", err)
+func TestActionApproveQARefused(t *testing.T) {
+	for name, kinds := range map[string][]string{
+		"nil":      nil,
+		"empty":    {},
+		"unknown":  {"all"},
+		"repeated": {"packages", "packages"},
+		"labelled": {"containers"},
+	} {
+		fx := newFixture(t)
+		fx.atChangelog(LabelSync, LabelQAContainers)
+		fx.withPRRun("in_progress", "", populateJob(100, "obs", "completed", "success"), kj("containers"),
+			lj(200, "ppg:releases:18:containers", "ubi9", "in_progress", ""))
+		err := fx.svc.ApproveQA(context.Background(), actor, relID, testHead, kinds)
+		if !errors.Is(err, ErrBadRequest) {
+			t.Errorf("%s: err = %v, want a bad request", name, err)
+		}
+		fx.wantNoWrites(t)
+	}
+}
+
+func TestActionApproveQARefusedByState(t *testing.T) {
+	// A kind finished whose label was removed by hand, and a kind that failed.
+	for name, c := range map[string]struct {
+		labels []string
+		kind   string
+		jobs   []Job
+	}{
+		"finished, label gone": {[]string{LabelSync}, "containers", []Job{kj("containers"),
+			lj(200, "ppg:releases:18:containers", "ubi9", "completed", "success")}},
+		"failure": {[]string{LabelSync, LabelQAPackages}, "packages", []Job{kj("packages"),
+			{ID: 300, Name: "Release / Detect QA matrix (obs)", Status: "completed", Conclusion: "failure"}}},
+	} {
+		fx := newFixture(t)
+		fx.atChangelog(c.labels...)
+		fx.withPRRun("completed", "success", append([]Job{populateJob(100, "obs", "completed", "success")}, c.jobs...)...)
+		err := fx.svc.ApproveQA(context.Background(), actor, relID, testHead, []string{c.kind})
+		if !errors.Is(err, ErrBadRequest) {
+			t.Errorf("%s: err = %v, want a bad request", name, err)
+		}
+		fx.wantNoWrites(t)
+	}
+}
+
+func TestActionApproveQAConflictWhenNotAtQA(t *testing.T) {
+	fx := newFixture(t)
+	fx.atChangelog(LabelSync)
+	fx.withPRRun("in_progress", "", populateJob(100, "obs", "in_progress", ""))
+	if err := fx.svc.ApproveQA(context.Background(), actor, relID, testHead, []string{"packages"}); !errors.Is(err, ErrConflict) {
+		t.Fatalf("err = %v", err)
+	}
+	fx.wantNoWrites(t)
+}
+
+func TestActionApproveQAPartialFailure(t *testing.T) {
+	fx := newFixture(t)
+	fx.atQA(false, "completed")
+	fx.gh.failAddLabelAt = 2
+	err := fx.svc.ApproveQA(context.Background(), actor, relID, testHead, []string{"packages", "tarballs"})
+	if err == nil {
+		t.Fatal("no error")
+	}
+	if got := fx.gh.callsOf("AddLabel"); len(got) != 2 || got[0] != "AddLabel 415 qa-release-packages" {
+		t.Errorf("AddLabel = %v", got)
+	}
+	if a := fx.wantOneAudit(t, "approve_qa"); a.Detail != "packages" {
+		t.Errorf("detail = %q", a.Detail)
+	}
+	fx.gh.mu.Lock()
+	fx.gh.calls = nil
+	fx.gh.mu.Unlock()
+	fx.svc.Snapshot(context.Background()) // the cache was invalidated: GitHub is read again
+	if len(fx.gh.allCalls()) == 0 {
+		t.Error("cache not invalidated")
+	}
+}
+
+func TestActionApproveQANoneAddedNoAudit(t *testing.T) {
+	fx := newFixture(t)
+	fx.atQA(false, "completed")
+	fx.gh.failAddLabelAt = 1
+	if err := fx.svc.ApproveQA(context.Background(), actor, relID, testHead, []string{"packages"}); err == nil {
+		t.Fatal("no error")
+	}
+	if rows := fx.auditRows(t); len(rows) != 0 {
+		t.Errorf("audit rows = %+v", rows)
 	}
 }
 
@@ -304,7 +409,9 @@ func TestActionRecutRemovesLabelsThenDispatches(t *testing.T) {
 	}
 	want := []string{
 		"RemoveLabel 415 obs-sync",
-		"RemoveLabel 415 qa-release",
+		"RemoveLabel 415 qa-release-packages",
+		"RemoveLabel 415 qa-release-tarballs",
+		"RemoveLabel 415 qa-release-containers",
 		"Dispatch " + WorkflowCut + " branch=" + testBranch + " units=" + testUnit,
 	}
 	if strings.Join(writes, "|") != strings.Join(want, "|") {
@@ -518,7 +625,7 @@ func TestActionForkRefused(t *testing.T) {
 	calls := map[string]error{
 		"ApproveChangelog": fx.svc.ApproveChangelog(ctx, actor, "pr-47", "forkhead"),
 		"RetrySync":        fx.svc.RetrySync(ctx, actor, "pr-47", "forkhead"),
-		"ApproveQA":        fx.svc.ApproveQA(ctx, actor, "pr-47", "forkhead"),
+		"ApproveQA":        fx.svc.ApproveQA(ctx, actor, "pr-47", "forkhead", []string{"packages"}),
 		"Recut":            fx.svc.Recut(ctx, actor, "pr-47", "forkhead"),
 		"Release":          fx.svc.Release(ctx, actor, "pr-47", "forkhead", true),
 		"RetryRelease":     fx.svc.RetryRelease(ctx, actor, "pr-47"),
@@ -582,7 +689,7 @@ func TestActionNeverSendsEmail(t *testing.T) {
 
 	fx = newFixture(t)
 	fx.atQA(false, "completed")
-	must(fx.svc.ApproveQA(ctx, actor, id, testHead))
+	must(fx.svc.ApproveQA(ctx, actor, id, testHead, []string{"packages"}))
 	must(fx.svc.Recut(ctx, actor, id, testHead))
 	check(fx)
 
@@ -800,7 +907,7 @@ func TestActionCutListedWhilePending(t *testing.T) {
 
 // qaFailedToStart sets up a release whose QA run ended before any lane.
 func (fx *svcFixture) qaFailedToStart() {
-	fx.atChangelog(LabelSync, LabelQA)
+	fx.atChangelog(LabelSync, LabelQAPackages)
 	fx.withPRRun("completed", "success", populateJob(100, "obs", "completed", "success"))
 	fx.gh.runs = append(fx.gh.runs, Run{
 		ID: 11, Name: "Release PR", WorkflowFile: WorkflowPR, HeadSHA: testHead, Status: "completed", Conclusion: "failure",
@@ -824,7 +931,7 @@ func TestActionRetryQA(t *testing.T) {
 	fx.qaFailedToStart()
 	ctx := context.Background()
 	rel := fx.oneRelease(t)
-	if rel.Step != StepQA || rel.QA == nil || rel.QA.State != "failure" || rel.QA.Error != "QA could not start." || rel.QA.URL != "https://github.com/run/11" {
+	if rel.Step != StepQA || rel.QA == nil || rel.QA.State != "failure" || rel.QA.Error != "QA could not start." || rel.QA.Kinds[0].URL != "https://github.com/run/11" {
 		t.Fatalf("release: step=%q qa=%+v", rel.Step, rel.QA)
 	}
 	if err := fx.svc.Release(ctx, actor, relID, testHead, true); !errors.Is(err, ErrConflict) {
@@ -833,7 +940,7 @@ func TestActionRetryQA(t *testing.T) {
 	if err := fx.svc.RetryQA(ctx, actor, relID, testHead); err != nil {
 		t.Fatal(err)
 	}
-	if got := labelCalls(fx); len(got) != 2 || got[0] != "RemoveLabel 415 qa-release" || got[1] != "AddLabel 415 qa-release" {
+	if got := labelCalls(fx); len(got) != 2 || got[0] != "RemoveLabel 415 qa-release-packages" || got[1] != "AddLabel 415 qa-release-packages" {
 		t.Errorf("label calls = %v", got)
 	}
 	fx.wantOneAudit(t, "retry_qa")
@@ -848,6 +955,52 @@ func TestActionRetryQA(t *testing.T) {
 	fx.clock.advance(61 * time.Second)
 	if err := fx.svc.RetryQA(ctx, actor, relID, testHead); err != nil {
 		t.Fatalf("retry after a minute: %v", err)
+	}
+}
+
+func TestActionRetryQAFailedKindsOnly(t *testing.T) {
+	fx := newFixture(t)
+	fx.atChangelog(LabelSync, LabelQAPackages, LabelQAContainers)
+	fx.withPRRun("completed", "success", populateJob(100, "obs", "completed", "success"), kj("containers"),
+		lj(200, "ppg:releases:18:containers", "ubi9", "completed", "success"))
+	fx.gh.runs = append(fx.gh.runs, Run{
+		ID: 11, Name: "Release PR", WorkflowFile: WorkflowPR, HeadSHA: testHead, Status: "completed", Conclusion: "failure",
+		HTMLURL: "https://github.com/run/11", CreatedAt: fx.clock.now().Add(-10 * time.Minute),
+	})
+	fx.gh.jobs[11] = []Job{kj("packages"), {ID: 300, Name: "Release / Detect QA matrix (obs)", Status: "completed", Conclusion: "failure"}}
+	rel := fx.oneRelease(t)
+	if k := rel.QA.Kinds; k[0].State != "failure" || k[2].State != "finished" {
+		t.Fatalf("kinds = %+v", k)
+	}
+	if err := fx.svc.RetryQA(context.Background(), actor, relID, testHead); err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"RemoveLabel 415 qa-release-packages", "AddLabel 415 qa-release-packages"}
+	if got := labelCalls(fx); strings.Join(got, "|") != strings.Join(want, "|") {
+		t.Errorf("label calls = %v, want %v", got, want)
+	}
+}
+
+func TestActionRetryQAPartialFailure(t *testing.T) {
+	fx := newFixture(t)
+	fx.atChangelog(LabelSync, LabelQAPackages, LabelQATarballs)
+	fx.withPRRun("completed", "success", populateJob(100, "obs", "completed", "success"))
+	fx.gh.runs = append(fx.gh.runs, Run{
+		ID: 11, Name: "Release PR", WorkflowFile: WorkflowPR, HeadSHA: testHead, Status: "completed", Conclusion: "failure",
+		HTMLURL: "https://github.com/run/11", CreatedAt: fx.clock.now().Add(-10 * time.Minute),
+	})
+	fx.gh.jobs[11] = []Job{kj("packages,tarballs"), {ID: 300, Name: "Release / Detect QA matrix (obs)", Status: "completed", Conclusion: "failure"}}
+	if k := fx.oneRelease(t).QA.Kinds; k[0].State != "failure" || k[1].State != "failure" {
+		t.Fatalf("kinds = %+v", k)
+	}
+	fx.gh.failAddLabelAt = 2
+	ctx := context.Background()
+	if err := fx.svc.RetryQA(ctx, actor, relID, testHead); err == nil {
+		t.Fatal("no error")
+	}
+	fx.wantOneAudit(t, "retry_qa")
+	if err := fx.svc.RetryQA(ctx, actor, relID, testHead); !errors.Is(err, ErrConflict) {
+		t.Fatalf("second retry: err = %v, want the cooldown", err)
 	}
 }
 
@@ -1062,7 +1215,7 @@ func TestActionRerunQAOneLane(t *testing.T) {
 		t.Fatalf("qa = %+v", qa)
 	}
 	fx.clock.advance(61 * time.Second)
-	if err := fx.svc.RerunQA(ctx, actor, id, testHead, "packages / pg_stat"); !errors.Is(err, ErrConflict) {
+	if err := fx.svc.RerunQA(ctx, actor, id, testHead, "packages / pg_stat"); !errors.Is(err, ErrBadRequest) {
 		t.Fatalf("rerun while running: err = %v", err)
 	}
 }
@@ -1102,8 +1255,8 @@ func TestActionRerunQARefused(t *testing.T) {
 	}{
 		{"QA still running", func(fx *svcFixture) {
 			fx.atQA(true, "in_progress", failedLane, Job{ID: 201, Name: JobLanePrefix + "packages / pg_stat", Status: "in_progress"})
-		}, testHead, "packages / pg_tde", ErrConflict},
-		{"QA not started", func(fx *svcFixture) { fx.atQA(false, "completed") }, testHead, "", ErrConflict},
+		}, testHead, "packages / pg_tde", ErrBadRequest},
+		{"QA not started", func(fx *svcFixture) { fx.atQA(false, "completed") }, testHead, "", ErrBadRequest},
 		{"stale head", func(fx *svcFixture) { fx.atQA(true, "completed", failedLane, passedLane) }, "oldhead", "", ErrConflict},
 		{"lane passed", func(fx *svcFixture) { fx.atQA(true, "completed", failedLane, passedLane) }, testHead, "packages / pg_stat", ErrBadRequest},
 		{"unknown lane", func(fx *svcFixture) { fx.atQA(true, "completed", failedLane, passedLane) }, testHead, "nope", ErrBadRequest},
@@ -1140,5 +1293,62 @@ func TestActionRerunQAGitHubRefuses(t *testing.T) {
 	// An accepted one does, even if GitHub still showed the run as finished.
 	if err := fx.svc.RerunQA(ctx, actor, id, testHead, ""); !errors.Is(err, ErrConflict) {
 		t.Fatalf("second rerun: err = %v", err)
+	}
+}
+
+// qaTwoRuns sets up a release whose packages lane failed in run 10 (also the
+// sync run) and whose containers lane failed in run 11, both completed.
+func (fx *svcFixture) qaTwoRuns(containersRunStatus string) {
+	fx.atChangelog(LabelSync, LabelQAPackages, LabelQAContainers)
+	fx.withPRRun("completed", "success", populateJob(100, "obs", "completed", "success"), kj("packages"),
+		laneJob(200, "ppg:releases:18 / pg_tde", "failure"))
+	concl := ""
+	if containersRunStatus == "completed" {
+		concl = "success"
+	}
+	fx.gh.runs = append(fx.gh.runs, Run{
+		ID: 11, Name: "Release PR", WorkflowFile: WorkflowPR, HeadSHA: testHead, Status: containersRunStatus, Conclusion: concl,
+		CreatedAt: fx.clock.now().Add(-10 * time.Minute),
+	})
+	fx.gh.jobs[11] = []Job{kj("containers"), laneJob(300, "ppg:releases:18:containers / ubi9", "failure")}
+}
+
+func TestActionRerunQAAcrossRuns(t *testing.T) {
+	fx := newFixture(t)
+	fx.qaTwoRuns("completed")
+	// Lanes are ordered by kind, so run 10 (packages) comes before run 11.
+	if err := fx.svc.RerunQA(context.Background(), actor, "20261111T143210", testHead, ""); err != nil {
+		t.Fatal(err)
+	}
+	got := fx.gh.callsOf("RerunFailedJobs")
+	if len(got) != 2 || got[0] != "RerunFailedJobs 10" || got[1] != "RerunFailedJobs 11" {
+		t.Fatalf("RerunFailedJobs = %v", got)
+	}
+}
+
+func TestActionRerunQASharedRunOnce(t *testing.T) {
+	fx := newFixture(t)
+	fx.atChangelog(LabelSync, LabelQAPackages, LabelQAContainers)
+	fx.withPRRun("completed", "success", populateJob(100, "obs", "completed", "success"), kj("packages,containers"),
+		laneJob(200, "ppg:releases:18 / pg_tde", "failure"), laneJob(201, "ppg:releases:18:containers / ubi9", "failure"))
+	if err := fx.svc.RerunQA(context.Background(), actor, "20261111T143210", testHead, ""); err != nil {
+		t.Fatal(err)
+	}
+	if got := fx.gh.callsOf("RerunFailedJobs"); len(got) != 1 || got[0] != "RerunFailedJobs 10" {
+		t.Fatalf("RerunFailedJobs = %v", got)
+	}
+}
+
+func TestActionRerunQALaneOfRunningRun(t *testing.T) {
+	fx := newFixture(t)
+	fx.qaTwoRuns("in_progress")
+	// The containers run is going; its failed lane cannot be re-run yet, but
+	// the packages lane of the finished run can.
+	err := fx.svc.RerunQA(context.Background(), actor, "20261111T143210", testHead, "ppg:releases:18:containers / ubi9")
+	if !errors.Is(err, ErrBadRequest) {
+		t.Fatalf("err = %v", err)
+	}
+	if n := len(fx.gh.callsOf("RerunJob")) + len(fx.gh.callsOf("RerunFailedJobs")); n != 0 {
+		t.Fatalf("%d re-run calls", n)
 	}
 }

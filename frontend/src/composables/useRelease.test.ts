@@ -143,6 +143,25 @@ describe('useRelease', () => {
     expect(r.busy.value).toBe(false)
   })
 
+  it('counts a change in only a kind state as a change on screen', async () => {
+    const kinds = (state: string) => [{ kind: 'packages', state, error: '', url: '' }]
+    const rel = (state: string) => ({ id: 'r1', step: 'qa', head_sha: 'abc', cut: null, sync_state: 'success', sync: [], final: null,
+      qa: { state: 'failure', lanes: [], error: '', kinds: kinds(state) } })
+    let state = 'failure'
+    vi.stubGlobal('fetch', vi.fn((_url: string, init?: RequestInit) =>
+      Promise.resolve(init?.method === 'POST' ? new Response(null, { status: 204 }) : json({ ...snap, releases: [rel(state)] }))))
+    const r = useRelease()
+    await r.refresh()
+    const done = r.act('r1', 'retry-qa', 'abc')
+    await vi.advanceTimersByTimeAsync(100)
+    expect(r.pending.value).toBe('retry-qa')
+    state = 'starting'
+    await vi.advanceTimersByTimeAsync(3000)
+    expect(await done).toBe(true)
+    expect(r.pending.value).toBe('')
+    expect(r.notice.value).toBe('')
+  })
+
   it('stops waiting for a change after 90 seconds', async () => {
     const rel = { id: 'r1', step: 'sync', head_sha: 'abc', cut: null, sync_state: 'failure', sync: [], qa: null, final: null }
     vi.stubGlobal('fetch', vi.fn((_url: string, init?: RequestInit) =>
@@ -284,6 +303,16 @@ describe('useRelease', () => {
     expect(await useRelease().act('r1', 'retry-qa', 'h')).toBe(true)
     expect(f.mock.calls[0][0]).toBe('/api/release/releases/r1/retry-qa')
     expect(f.mock.calls[0][1]!.method).toBe('POST')
+  })
+
+  it('sends the kinds of approve-qa, and no kinds key without them', async () => {
+    const f = vi.fn((_url: string, _init?: RequestInit) => Promise.resolve(json(snap)))
+    vi.stubGlobal('fetch', f)
+    expect(await useRelease().act('r1', 'approve-qa', 'abc', false, ['containers'])).toBe(true)
+    expect(JSON.parse(f.mock.calls[0][1]!.body as string)).toEqual({ head: 'abc', confirm_failed: false, kinds: ['containers'] })
+    await useRelease().act('r1', 'retry-qa', 'abc')
+    const plain = f.mock.calls.find((c, i) => i > 0 && c[1]?.method === 'POST')!
+    expect(JSON.parse(plain[1]!.body as string)).not.toHaveProperty('kinds')
   })
 
   it('a refresh drops the drafts of releases that left the snapshot, and drafts equal to it', async () => {

@@ -39,7 +39,7 @@ type ReleaseService interface {
 	ResetChangelog(ctx context.Context, email, id, head, unit string) (string, error)
 	ApproveChangelog(ctx context.Context, email, id, head string) error
 	RetrySync(ctx context.Context, email, id, head string) error
-	ApproveQA(ctx context.Context, email, id, head string) error
+	ApproveQA(ctx context.Context, email, id, head string, kinds []string) error
 	RetryQA(ctx context.Context, email, id, head string) error
 	SkipQA(ctx context.Context, email, id, head string) error
 	RerunQA(ctx context.Context, email, id, head, lane string) error
@@ -229,9 +229,10 @@ func mountRelease(r chi.Router, svc ReleaseService, origin func(http.Handler) ht
 			return
 		}
 		var body struct {
-			Head          string `json:"head"`
-			ConfirmFailed bool   `json:"confirm_failed"`
-			Lane          string `json:"lane"` // rerun-qa: the lane, "" for every failed one
+			Head          string   `json:"head"`
+			ConfirmFailed bool     `json:"confirm_failed"`
+			Lane          string   `json:"lane"`  // rerun-qa: the lane, "" for every failed one
+			Kinds         []string `json:"kinds"` // approve-qa: the QA kinds to start
 		}
 		if !relBody(w, req, &body) {
 			return
@@ -244,7 +245,7 @@ func mountRelease(r chi.Router, svc ReleaseService, origin func(http.Handler) ht
 		case "retry-sync":
 			err = svc.RetrySync(ctx, email, id, body.Head)
 		case "approve-qa":
-			err = svc.ApproveQA(ctx, email, id, body.Head)
+			err = svc.ApproveQA(ctx, email, id, body.Head, body.Kinds)
 		case "retry-qa":
 			err = svc.RetryQA(ctx, email, id, body.Head)
 		case "skip-qa":
