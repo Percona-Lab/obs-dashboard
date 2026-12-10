@@ -152,7 +152,7 @@ const status = computed<Status>(() => {
     <ul v-if="release.actions.length" data-testid="release-activity" aria-label="Activity" class="m-0 flex list-none flex-col gap-[2px] rounded-[10px] border border-border px-3 py-2 text-[12px] text-text-muted">
       <li v-for="(a, i) in release.actions" :key="i" class="flex flex-wrap gap-x-2">
         <span class="font-mono">{{ when(a.at) }}</span>
-        <span><span class="text-text-secondary">{{ a.email || 'unknown' }}</span> {{ ACTION_WORDS[a.action] ?? a.action }}</span>
+        <span><span class="text-text-secondary">{{ a.email || 'unknown' }}</span> {{ ACTION_WORDS[a.action] ?? a.action }}{{ a.action === 'approve_qa' && a.detail ? ` (${a.detail})` : '' }}</span>
       </li>
     </ul>
 

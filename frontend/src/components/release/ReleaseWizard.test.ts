@@ -121,8 +121,8 @@ describe('ReleaseWizard', () => {
       const el = w.get('[data-testid="step-status"]')
       return `${el.attributes('data-kind')}|${w.get('[data-testid="step-title"]').text()}|${w.get('[data-testid="step-status-text"]').text()}`
     }
-    const lane = (state: 'success' | 'failure') => ({ name: 'l', unit: 'u', jenkins_url: '', url: '', state })
-    const qa = (state: 'waiting' | 'running' | 'finished' | 'failure', lanes: ReturnType<typeof lane>[] = []) => ({ state, lanes, url: '', error: '' })
+    const lane = (state: 'success' | 'failure') => ({ kind: 'packages' as const, name: 'l', unit: 'u', jenkins_url: '', url: '', state })
+    const qa = (state: 'waiting' | 'running' | 'finished' | 'failure', lanes: ReturnType<typeof lane>[] = []) => ({ state, lanes, error: '', kinds: [] })
 
     expect(status({ step: 'cutting', pr: 0, pr_url: '', cut: { state: 'queued', url: '' } })).toBe('waiting|Step 2 of 5 · Changelog|Starting the cut on GitHub')
     expect(status({ step: 'cutting', pr: 0, pr_url: '', cut: { state: 'running', url: '' } })).toBe('waiting|Step 2 of 5 · Changelog|Generating the release files and changelogs')
@@ -330,6 +330,7 @@ describe('ReleaseWizard', () => {
       { at: '2026-11-11T14:41:00Z', email: 'b@x.io', action: 'approve_changelog' },
       { at: '2026-11-11T14:50:00Z', email: 'c@x.io', action: 'retry_sync' },
       { at: '2026-11-11T15:00:00Z', email: 'c@x.io', action: 'approve_qa' },
+      { at: '2026-11-11T15:05:00Z', email: 'c@x.io', action: 'approve_qa', detail: 'packages containers' },
       { at: '2026-11-11T15:10:00Z', email: 'c@x.io', action: 'retry_qa' },
       { at: '2026-11-11T15:20:00Z', email: 'c@x.io', action: 'recut' },
       { at: '2026-11-11T15:30:00Z', email: 'd@x.io', action: 'release' },
@@ -337,10 +338,11 @@ describe('ReleaseWizard', () => {
       { at: '2026-11-11T15:50:00Z', email: 'e@x.io', action: 'abandon' },
     ] })
     const items = w.findAll('[data-testid="release-activity"] li').map((li) => li.text())
-    expect(items).toHaveLength(10)
+    expect(items).toHaveLength(11)
     const words = ['a@x.io started the release', 'b@x.io edited the changelog', 'b@x.io approved the changelog', 'c@x.io retried the sync',
-      'c@x.io approved the QA run', 'c@x.io retried QA', 'c@x.io updated to latest main', 'd@x.io released', 'd@x.io retried the final sync', 'e@x.io abandoned']
+      'c@x.io approved the QA run', 'c@x.io approved the QA run (packages containers)', 'c@x.io retried QA', 'c@x.io updated to latest main', 'd@x.io released', 'd@x.io retried the final sync', 'e@x.io abandoned']
     words.forEach((t, i) => expect(items[i]).toContain(t))
+    expect(items[4]).not.toContain('(')
     expect(items[0]).toContain(new Date('2026-11-11T14:32:10Z').toLocaleString())
   })
 

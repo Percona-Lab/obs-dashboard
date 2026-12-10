@@ -3,17 +3,23 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { mount } from '@vue/test-utils'
 import { ref } from 'vue'
 import ReleaseQaStep from './ReleaseQaStep.vue'
-import type { Lane, ReleaseState } from '../../types/release'
+import type { Lane, QAKind, QAKindName, QAKindState, ReleaseState } from '../../types/release'
 
 const act = vi.fn(() => Promise.resolve(true))
 const rerunQa = vi.fn(() => Promise.resolve(true))
 const pending = ref('')
 vi.mock('../../composables/useRelease', () => ({ useRelease: () => ({ act, rerunQa, busy: ref(false), pending }) }))
 
-const lane = (o: Partial<Lane>): Lane => ({ name: 'l', unit: 'u', jenkins_url: '', url: 'https://github.com/j/1', state: 'success', ...o })
+const lane = (o: Partial<Lane>): Lane => ({ kind: 'packages', name: 'l', unit: 'u', jenkins_url: '', url: 'https://github.com/j/1', state: 'success', ...o })
 type QA = NonNullable<ReleaseState['qa']>
 type QAIn = Pick<QA, 'state' | 'lanes'> & Partial<QA>
-const rel = (qaIn: QAIn, o: Partial<ReleaseState> = {}): ReleaseState => { const qa: QA = { url: '', error: '', ...qaIn }; return {
+const ticked = (w: ReturnType<typeof mountQ>, k: string) => (w.get(`[data-testid="qa-kind-${k}"]`).element as HTMLInputElement).checked
+// Every kind not_started unless given.
+const kinds = (s: Partial<Record<QAKindName, QAKindState>> = {}, extra: Partial<Record<QAKindName, Partial<QAKind>>> = {}): QAKind[] =>
+  (['packages', 'tarballs', 'containers'] as QAKindName[]).map((kind) => ({ kind, state: s[kind] ?? 'not_started', error: '', url: '', ...extra[kind] }))
+// Without kinds: the packages kind follows the overall state, the others were not started.
+const defaultKinds = (state: QA['state']) => kinds(state === 'waiting' ? {} : { packages: state })
+const rel = (qaIn: QAIn, o: Partial<ReleaseState> = {}): ReleaseState => { const qa: QA = { error: '', kinds: defaultKinds(qaIn.state), ...qaIn }; return {
   id: 'r1', branch: 'b', pr: 5, pr_url: '', head_sha: 'abc', step: 'qa', dashboard: true,
   units: [{ unit: 'u', release_project: '', release_dir: '', release_id: '18.6-6', tag: '', changelog: '', generated: null }],
   cut: null, sync_state: 'success', sync_url: '', sync_error: '', sync: [], removals: [], qa, final: null, started_by: '', started_at: null, actions: [], cut_units: [], pr_error: '', ...o,
@@ -131,13 +137,124 @@ describe('ReleaseQaStep', () => {
     expect(act).toHaveBeenCalledWith('r1', 'release', 'abc', false)
   })
 
-  it('approve QA is offered only while waiting', async () => {
+  it('approve QA is offered only while a kind is not started', async () => {
     const w = mountQ({ state: 'waiting', lanes: [] }, { removals: [{ project: 'p:rel', item: 'package six' }] })
     expect(w.text()).toContain('Releasing will remove 1 item from p:rel')
+    expect(w.text()).toContain('Adds one qa-release-<kind> label per ticked kind to the PR.')
+    expect(w.text()).not.toContain('Adds the qa-release label')
     await w.get('[data-testid="approve-qa"]').trigger('click')
-    expect(act).toHaveBeenCalledWith('r1', 'approve-qa', 'abc')
-    const r = mountQ({ state: 'running', lanes: [lane({ state: 'running' })] })
+    expect(act).toHaveBeenCalledWith('r1', 'approve-qa', 'abc', false, ['packages', 'tarballs', 'containers'])
+    const r = mountQ({ state: 'running', lanes: [lane({ state: 'running' })], kinds: kinds({ packages: 'running', tarballs: 'running', containers: 'starting' }) })
     expect(r.find('[data-testid="approve-qa"]').exists()).toBe(false)
+    expect(r.find('[data-testid="qa-kinds"]').exists()).toBe(false)
+  })
+
+  it('ticks every kind by default and sends them all', async () => {
+    const w = mountQ({ state: 'waiting', lanes: [] })
+    expect(w.get('[data-testid="qa-kinds"]').text()).toContain('Run QA for:')
+    for (const k of ['packages', 'tarballs', 'containers']) {
+      const box = w.get(`[data-testid="qa-kind-${k}"]`)
+      expect(box.attributes('type')).toBe('checkbox')
+      expect((box.element as HTMLInputElement).checked).toBe(true)
+      expect((box.element as HTMLInputElement).disabled).toBe(false)
+    }
+    expect(w.get('[data-testid="qa-kinds"]').findAll('label').map((l) => l.text())).toEqual(['Packages', 'Tarballs', 'Containers'])
+    expect(w.get('[data-testid="approve-qa"]').text()).toBe('Approve & run QA')
+    await w.get('[data-testid="approve-qa"]').trigger('click')
+    expect(act).toHaveBeenCalledWith('r1', 'approve-qa', 'abc', false, ['packages', 'tarballs', 'containers'])
+  })
+
+  it('sends only the ticked kinds', async () => {
+    const w = mountQ({ state: 'waiting', lanes: [] })
+    await w.get('[data-testid="qa-kind-packages"]').setValue(false)
+    await w.get('[data-testid="qa-kind-tarballs"]').setValue(false)
+    await w.get('[data-testid="approve-qa"]').trigger('click')
+    expect(act).toHaveBeenCalledWith('r1', 'approve-qa', 'abc', false, ['containers'])
+  })
+
+  it('disables the button when nothing is ticked', async () => {
+    const w = mountQ({ state: 'waiting', lanes: [] })
+    for (const k of ['packages', 'tarballs', 'containers']) await w.get(`[data-testid="qa-kind-${k}"]`).setValue(false)
+    expect((w.get('[data-testid="approve-qa"]').element as HTMLButtonElement).disabled).toBe(true)
+    await w.get('[data-testid="qa-kind-tarballs"]').setValue(true)
+    expect((w.get('[data-testid="approve-qa"]').element as HTMLButtonElement).disabled).toBe(false)
+  })
+
+  it('locks started kinds and offers the rest', async () => {
+    const w = mountQ({ state: 'finished', lanes: [lane({ kind: 'containers' })], kinds: kinds({ containers: 'finished' }) })
+    const box = w.get('[data-testid="qa-kind-containers"]').element as HTMLInputElement
+    expect(box.checked).toBe(true)
+    expect(box.disabled).toBe(true)
+    expect(ticked(w, 'packages')).toBe(true)
+    expect(w.get('[data-testid="approve-qa"]').text()).toBe('Run selected')
+    await w.get('[data-testid="approve-qa"]').trigger('click')
+    expect(act).toHaveBeenCalledWith('r1', 'approve-qa', 'abc', false, ['packages', 'tarballs'])
+  })
+
+  it('says what was not tested', () => {
+    const one = mountQ({ state: 'finished', lanes: [], kinds: kinds({ containers: 'finished' }) })
+    expect(one.get('[data-testid="qa-partial"]').text()).toBe('Only the containers QA tests were run. Packages and tarballs in this release were not tested.')
+    const two = mountQ({ state: 'finished', lanes: [], kinds: kinds({ packages: 'finished', containers: 'finished' }) })
+    expect(two.get('[data-testid="qa-partial"]').text()).toBe('Only the packages and containers QA tests were run. Tarballs in this release were not tested.')
+    expect(mountQ({ state: 'waiting', lanes: [] }).find('[data-testid="qa-partial"]').exists()).toBe(false)
+  })
+
+  it('hides the checkbox row and the notice once every kind was started', () => {
+    const w = mountQ({ state: 'running', lanes: [], kinds: kinds({ packages: 'running', tarballs: 'starting', containers: 'nothing' }) })
+    expect(w.find('[data-testid="qa-kinds"]').exists()).toBe(false)
+    expect(w.find('[data-testid="qa-partial"]').exists()).toBe(false)
+  })
+
+  it('repeats the notice in the release dialog', async () => {
+    const w = mountQ({ state: 'finished', lanes: [lane({ kind: 'containers' })], kinds: kinds({ containers: 'finished' }) })
+    await w.get('[data-testid="release"]').trigger('click')
+    expect(w.get('[data-testid="release-confirm"]').text()).toContain('Only the containers QA tests were run. Packages and tarballs in this release were not tested.')
+  })
+
+  it('shows each started kind with its own lanes', () => {
+    const w = mountQ({ state: 'running', lanes: [lane({ name: 'pkg-lane', state: 'running' }), lane({ name: 'ctr-lane', kind: 'containers', state: 'failure' })],
+      kinds: kinds({ packages: 'running', containers: 'finished' }, { containers: { url: 'https://github.com/o/r/actions/runs/9' } }) })
+    const sections = w.findAll('[data-testid="qa-kind-section"]')
+    expect(sections).toHaveLength(2)
+    expect(sections[0].text()).toContain('Packages · running')
+    expect(sections[0].text()).toContain('pkg-lane')
+    expect(sections[0].text()).not.toContain('ctr-lane')
+    expect(sections[1].text()).toContain('Containers · finished')
+    expect(sections[1].text()).toContain('ctr-lane')
+    expect(sections[1].get('a').attributes('href')).toBe('https://github.com/o/r/actions/runs/9')
+    expect(sections[1].get('a').text()).toBe('View the run on GitHub')
+    expect(sections[0].find('a').exists()).toBe(false)
+  })
+
+  it('shows nothing to test for a kind without lanes', () => {
+    const w = mountQ({ state: 'finished', lanes: [], kinds: kinds({ packages: 'nothing' }) })
+    expect(w.get('[data-testid="qa-kind-section"]').text()).toContain('Packages · nothing to test')
+  })
+
+  it('offers retry when a kind failed to start while another runs', async () => {
+    const w = mountQ({ state: 'running', lanes: [lane({ kind: 'containers', state: 'running' })],
+      kinds: kinds({ packages: 'failure', containers: 'running' }, { packages: { error: 'Labelling the PR failed.' } }) })
+    const sections = w.findAll('[data-testid="qa-kind-section"]')
+    expect(sections[0].text()).toContain('Packages · failed to start')
+    expect(sections[0].get('[data-testid="qa-failed"]').text()).toBe('Labelling the PR failed.')
+    await w.get('[data-testid="retry-qa"]').trigger('click')
+    expect(act).toHaveBeenCalledWith('r1', 'retry-qa', 'abc')
+  })
+
+  it('offers re-run only for lanes of a finished kind', () => {
+    const w = mountQ({ state: 'running', lanes: [lane({ name: 'ctr', kind: 'containers', state: 'failure' }), lane({ name: 'pkg', kind: 'packages', state: 'failure' })],
+      kinds: kinds({ packages: 'running', containers: 'finished' }) })
+    const sections = w.findAll('[data-testid="qa-kind-section"]')
+    expect(sections[1].find('[data-testid="rerun-lane"]').exists()).toBe(true)
+    expect(sections[0].find('[data-testid="rerun-lane"]').exists()).toBe(false)
+    expect(w.findAll('[data-testid="rerun-lane"]')).toHaveLength(1)
+    expect(w.find('[data-testid="rerun-all"]').exists()).toBe(true)
+  })
+
+  it('treats a payload without kinds as having none', () => {
+    const w = mountQ({ state: 'finished', lanes: [lane({})], kinds: undefined as unknown as QAKind[] })
+    expect(w.find('[data-testid="qa-kind-section"]').exists()).toBe(false)
+    expect(w.find('[data-testid="qa-kinds"]').exists()).toBe(false)
   })
 
   it('confirming after QA went back to running does not release', async () => {
@@ -159,10 +276,10 @@ describe('ReleaseQaStep', () => {
     expect(act).toHaveBeenCalledWith('r1', 'release', 'abc', true)
   })
 
-  it('says why QA could not start, links to the run and offers Retry QA', async () => {
-    const w = mountQ({ state: 'failure', lanes: [], url: 'https://github.com/o/r/actions/runs/11', error: 'QA could not start.' })
-    const box = w.get('[data-testid="qa-failed"]')
-    expect(box.text()).toContain('QA could not start.')
+  it('says why a kind could not start, links to its run and offers Retry QA', async () => {
+    const w = mountQ({ state: 'failure', lanes: [], error: 'QA could not start.', kinds: kinds({ packages: 'failure', tarballs: 'failure', containers: 'failure' }, { packages: { error: 'QA could not start.', url: 'https://github.com/o/r/actions/runs/11' } }) })
+    const box = w.get('[data-testid="qa-kind-section"]')
+    expect(box.get('[data-testid="qa-failed"]').text()).toContain('QA could not start.')
     expect(box.get('a').attributes('href')).toBe('https://github.com/o/r/actions/runs/11')
     expect(box.get('a').attributes('rel')).toBe('noopener noreferrer')
     expect(w.get('[data-testid="release"]').attributes('disabled')).toBeDefined()
@@ -172,9 +289,9 @@ describe('ReleaseQaStep', () => {
   })
 
   it('a fork release gets no Retry QA', () => {
-    const w = mountQ({ state: 'failure', lanes: [], url: '', error: 'The download servers did not serve the pre-release in time.' }, { dashboard: false })
-    expect(w.get('[data-testid="qa-failed"]').text()).toContain('The download servers did not serve the pre-release in time.')
-    expect(w.find('[data-testid="qa-failed"] a').exists()).toBe(false)
+    const w = mountQ({ state: 'failure', lanes: [], error: 'The download servers did not serve the pre-release in time.', kinds: kinds() }, { dashboard: false })
+    expect(w.get('[data-testid="qa-error"]').text()).toContain('The download servers did not serve the pre-release in time.')
+    expect(w.find('[data-testid="qa-error"] a').exists()).toBe(false)
     expect(w.find('[data-testid="retry-qa"]').exists()).toBe(false)
   })
 

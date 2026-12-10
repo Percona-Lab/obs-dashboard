@@ -286,6 +286,16 @@ describe('useRelease', () => {
     expect(f.mock.calls[0][1]!.method).toBe('POST')
   })
 
+  it('sends the kinds of approve-qa, and no kinds key without them', async () => {
+    const f = vi.fn((_url: string, _init?: RequestInit) => Promise.resolve(json(snap)))
+    vi.stubGlobal('fetch', f)
+    expect(await useRelease().act('r1', 'approve-qa', 'abc', false, ['containers'])).toBe(true)
+    expect(JSON.parse(f.mock.calls[0][1]!.body as string)).toEqual({ head: 'abc', confirm_failed: false, kinds: ['containers'] })
+    await useRelease().act('r1', 'retry-qa', 'abc')
+    const plain = f.mock.calls.find((c, i) => i > 0 && c[1]?.method === 'POST')!
+    expect(JSON.parse(plain[1]!.body as string)).not.toHaveProperty('kinds')
+  })
+
   it('a refresh drops the drafts of releases that left the snapshot, and drafts equal to it', async () => {
     const unit = (name: string, changelog: string) => ({ unit: name, release_project: '', release_dir: '', release_id: '1', tag: '', changelog, generated: null })
     setDraft('gone', 'u', { text: 'mine', synced: 'orig' })

@@ -2,7 +2,7 @@ import { ref, watch, type Ref, type WatchStopHandle } from 'vue'
 import { handleUnauthorized } from './useAuth'
 import { errorText } from './http'
 import { pruneDrafts } from './useChangelogDrafts'
-import type { FreezeAction, HistoryPage, ReleaseAction, Snapshot, UnitFreeze, UnitRow } from '../types/release'
+import type { FreezeAction, HistoryPage, QAKindName, ReleaseAction, Snapshot, UnitFreeze, UnitRow } from '../types/release'
 
 export const RELEASE_POLL_MS = 15_000
 const CONFLICT_NOTICE = 'This release changed. The view has been refreshed.'
@@ -193,8 +193,9 @@ async function resetChangelog(id: string, head: string, unit: string): Promise<b
   return (await send('reset-changelog', 'POST', `/releases/${encodeURIComponent(id)}/changelog/reset`, { head, unit }, id)) !== null
 }
 
-async function act(id: string, action: ReleaseAction, head: string, confirmFailed = false): Promise<boolean> {
-  return (await send(action, 'POST', `/releases/${encodeURIComponent(id)}/${action}`, { head, confirm_failed: confirmFailed }, id)) !== null
+async function act(id: string, action: ReleaseAction, head: string, confirmFailed = false, kinds?: QAKindName[]): Promise<boolean> {
+  const body = kinds ? { head, confirm_failed: confirmFailed, kinds } : { head, confirm_failed: confirmFailed }
+  return (await send(action, 'POST', `/releases/${encodeURIComponent(id)}/${action}`, body, id)) !== null
 }
 
 // setFreeze freezes or unfreezes the units on every instance, then reloads the freeze state.

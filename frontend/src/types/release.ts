@@ -38,7 +38,13 @@ export interface InstanceCard {
   errors: string[]
 }
 
+export type QAKindName = 'packages' | 'tarballs' | 'containers'
+export type QAKindState = 'not_started' | 'starting' | 'running' | 'finished' | 'nothing' | 'failure'
+// url: the kind's GitHub run ('' while none). error: set with state 'failure'.
+export interface QAKind { kind: QAKindName; state: QAKindState; error: string; url: string }
+
 export interface Lane {
+  kind: QAKindName
   name: string
   unit: string
   jenkins_url: string
@@ -73,8 +79,8 @@ export interface ReleaseState {
   sync: InstanceCard[]
   removals: { project: string; item: string }[]
   // skipped: a user chose to release this head of the PR without QA; Release is then available whatever the state.
-  // url: the QA run ('' while none). error: why QA could not run, set with state 'failure'.
-  qa: { state: 'waiting' | 'running' | 'finished' | 'failure'; lanes: Lane[]; url: string; error: string; skipped?: boolean; skipped_by?: string } | null
+  // error: why QA could not run, set with state 'failure'. kinds: always packages, tarballs, containers, in that order.
+  qa: { state: 'waiting' | 'running' | 'finished' | 'failure'; lanes: Lane[]; error: string; skipped?: boolean; skipped_by?: string; kinds: QAKind[] } | null
   final: {
     tags: string[]
     instances: InstanceCard[]
@@ -85,7 +91,7 @@ export interface ReleaseState {
   } | null
   started_by: string
   started_at: string | null
-  actions: { at: string; email: string; action: string }[]
+  actions: { at: string; email: string; action: string; detail?: string }[]
   /** Why the release PR could not be opened, while the release waits for it; '' otherwise. */
   pr_error: string
   /** Unit roots asked for, while `units` is still empty (the cut has not produced them yet). */
