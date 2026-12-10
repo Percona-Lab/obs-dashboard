@@ -1,6 +1,8 @@
 package release
 
 import (
+	"strconv"
+	"strings"
 	"testing"
 	"time"
 )
@@ -101,13 +103,13 @@ func TestSyncCardsPerInstance(t *testing.T) {
 
 func TestSyncRunSkippedPopulateDoesNotCount(t *testing.T) {
 	f := Facts{
-		Pull: &Pull{HeadSHA: "h"},
+		Pull: &Pull{HeadSHA: "h", Labels: []string{LabelQAPackages}},
 		HeadRuns: []Run{
 			{ID: 2, WorkflowFile: WorkflowPR, HeadSHA: "h", Status: "completed", Conclusion: "success", CreatedAt: mustTime().Add(time.Hour)},
 			{ID: 1, WorkflowFile: WorkflowPR, HeadSHA: "h", Status: "completed", Conclusion: "success", CreatedAt: mustTime()},
 		},
 		Jobs: map[int64][]Job{
-			2: {{Name: "Populate pre-release (isv)", Status: "completed", Conclusion: "skipped"}, {Name: "Release / OBS QA / packages / x", Status: "completed", Conclusion: "success"}},
+			2: {{Name: "Populate pre-release (isv)", Status: "completed", Conclusion: "skipped"}, kj("packages"), {Name: "Release / OBS QA / packages / x", Status: "completed", Conclusion: "success"}},
 			1: {{Name: "Populate pre-release (isv)", Status: "completed", Conclusion: "success"}},
 		},
 	}
@@ -115,7 +117,7 @@ func TestSyncRunSkippedPopulateDoesNotCount(t *testing.T) {
 	if run == nil || run.ID != 1 {
 		t.Fatalf("%+v", run)
 	}
-	q := QALanes(f, nil, true)
+	q := QALanes(f, nil)
 	if len(q.Lanes) != 1 || q.State != "finished" {
 		t.Fatalf("%+v", q)
 	}
@@ -123,11 +125,12 @@ func TestSyncRunSkippedPopulateDoesNotCount(t *testing.T) {
 
 func qaFacts() Facts {
 	return Facts{
-		Pull:     &Pull{HeadSHA: "h"},
+		Pull:     &Pull{HeadSHA: "h", Labels: []string{LabelQAPackages, LabelQAContainers}},
 		HeadRuns: []Run{{ID: 1, WorkflowFile: WorkflowPR, HeadSHA: "h", Status: "completed", Conclusion: "failure", HTMLURL: "run"}},
 		Jobs: map[int64][]Job{1: {
-			{ID: 10, Name: "Release / OBS QA / packages / pg_tde", Status: "completed", Conclusion: "failure", HTMLURL: "j10"},
-			{ID: 11, Name: "Release / OBS QA / containers / ubi9", Status: "completed", Conclusion: "success", HTMLURL: "j11"},
+			kj("packages,containers"),
+			jobURL(lj(10, "ppg:releases:18", "pg_tde", "completed", "failure"), "j10"),
+			jobURL(lj(11, "ppg:releases:18:containers", "ubi9", "completed", "success"), "j11"),
 			{ID: 12, Name: "Release / Detect QA matrix (isv)", Status: "completed", Conclusion: "success"},
 		}},
 		Annotations: map[int64][]Annotation{10: {{Level: "notice", Title: "Jenkins build", Message: "ppg:releases:18 https://j/job/1/"}}},
@@ -136,8 +139,8 @@ func qaFacts() Facts {
 
 func TestQALanes(t *testing.T) {
 	units := []UnitState{{Unit: "ppg:staging:18", ReleaseProject: "ppg:releases:18"}}
-	q := QALanes(qaFacts(), units, true)
-	if len(q.Lanes) != 2 {
+	q := QALanes(qaFacts(), units)
+	if len(q.Lanes) != 2 || q.Lanes[0].Kind != KindPackages || q.Lanes[1].Kind != KindContainers {
 		t.Fatalf("%+v", q)
 	}
 	a, b := q.Lanes[0], q.Lanes[1]
@@ -147,7 +150,9 @@ func TestQALanes(t *testing.T) {
 	if b.Unit != "" || b.JenkinsURL != "" || b.State != StateSuccess {
 		t.Fatalf("%+v", b)
 	}
-	if w := QALanes(qaFacts(), units, false); w.State != "waiting" {
+	nf := qaFacts()
+	nf.Jobs[1], nf.Pull.Labels = nil, nil
+	if w := QALanes(nf, units); w.State != "waiting" {
 		t.Fatalf("%+v", w)
 	}
 }
@@ -159,11 +164,11 @@ func TestQALaneUnitPrefixBoundary(t *testing.T) {
 	}
 	f := qaFacts()
 	f.Annotations[10][0].Message = "ppg:releases:18:extras:containers https://j/2"
-	if l := QALanes(f, units, true).Lanes[0]; l.Unit != "b" {
+	if l := QALanes(f, units).Lanes[0]; l.Unit != "b" {
 		t.Fatalf("%+v", l)
 	}
 	f.Annotations[10][0].Message = "ppg:releases:180 https://j/3"
-	if l := QALanes(f, units, true).Lanes[0]; l.Unit != "" {
+	if l := QALanes(f, units).Lanes[0]; l.Unit != "" {
 		t.Fatalf("%+v", l)
 	}
 }
@@ -257,11 +262,12 @@ func TestDeriveStepSyncWithCDN(t *testing.T) {
 func TestQALanesSkippedAndCancelled(t *testing.T) {
 	f := qaFacts()
 	f.Jobs[1] = []Job{
-		{ID: 10, Name: "Release / OBS QA / packages / a", Status: "completed", Conclusion: "skipped"},
-		{ID: 11, Name: "Release / OBS QA / packages / b", Status: "completed", Conclusion: "cancelled"},
+		kj("packages"),
+		lj(10, "ppg:releases:18", "a", "completed", "skipped"),
+		lj(11, "ppg:releases:18", "b", "completed", "cancelled"),
 	}
-	q := QALanes(f, nil, true)
-	if len(q.Lanes) != 1 || q.Lanes[0].Name != "packages / b" || q.Lanes[0].State != StateFailure {
+	q := QALanes(f, nil)
+	if len(q.Lanes) != 1 || q.Lanes[0].Name != "ppg:releases:18 / b" || q.Lanes[0].State != StateFailure {
 		t.Fatalf("%+v", q)
 	}
 }
@@ -322,7 +328,7 @@ func TestQALaneAnnotationTrimmed(t *testing.T) {
 	f := qaFacts()
 	f.Annotations[10][0].Message = "ppg:releases:18 https://j/job/1/\n"
 	units := []UnitState{{Unit: "u", ReleaseProject: "ppg:releases:18"}}
-	l := QALanes(f, units, true).Lanes[0]
+	l := QALanes(f, units).Lanes[0]
 	if l.JenkinsURL != "https://j/job/1/" || l.Unit != "u" {
 		t.Fatalf("%+v", l)
 	}
@@ -367,71 +373,214 @@ func TestSyncFailureIgnoresQAOnlyRun(t *testing.T) {
 	}
 }
 
-// qaStartFacts is a finished sync run (1) followed by the run the qa-release
-// label started (2), with the given state and jobs.
-func qaStartFacts(status, concl string, jobs ...Job) Facts {
-	return Facts{
-		Pull: &Pull{HeadSHA: "h", Labels: []string{LabelSync, LabelQA}},
-		HeadRuns: []Run{
-			{ID: 1, WorkflowFile: WorkflowPR, HeadSHA: "h", Status: "completed", Conclusion: "success", HTMLURL: "run1", CreatedAt: mustTime()},
-			{ID: 2, WorkflowFile: WorkflowPR, HeadSHA: "h", Status: status, Conclusion: concl, HTMLURL: "run2", CreatedAt: mustTime().Add(time.Hour)},
-		},
-		Jobs: map[int64][]Job{
-			1: {pj("isv", "completed", "success")},
-			2: jobs,
-		},
+func kj(kinds string) Job { // a successful kinds job
+	return Job{Name: JobQAKindsPrefix + kinds, Status: "completed", Conclusion: "success"}
+}
+
+func jobURL(j Job, u string) Job { j.HTMLURL = u; return j }
+
+func lj(id int64, project, rest, status, concl string) Job {
+	return Job{ID: id, Name: JobLanePrefix + project + " / " + rest, Status: status, Conclusion: concl}
+}
+
+// hr is a head run created id hours after the epoch of mustTime.
+func hr(id int64, status, concl string) Run {
+	return Run{ID: id, WorkflowFile: WorkflowPR, HeadSHA: "h", Status: status, Conclusion: concl,
+		HTMLURL: "run" + strconv.FormatInt(id, 10), CreatedAt: mustTime().Add(time.Duration(id) * time.Hour)}
+}
+
+// kindFacts: run 1 is the finished sync run; later runs are given.
+func kindFacts(labels []string, runs []Run, jobs map[int64][]Job) Facts {
+	f := Facts{
+		Pull:     &Pull{HeadSHA: "h", Labels: append([]string{LabelSync}, labels...)},
+		HeadRuns: append([]Run{hr(1, "completed", "success")}, runs...),
+		Jobs:     map[int64][]Job{1: {pj("isv", "completed", "success")}},
+	}
+	for id, js := range jobs {
+		f.Jobs[id] = js
+	}
+	return f
+}
+
+func kindStates(q QA) string {
+	var parts []string
+	for _, k := range q.Kinds {
+		parts = append(parts, k.Kind+"="+k.State)
+	}
+	return strings.Join(parts, " ")
+}
+
+// wantKinds asserts the states of the three kinds and the overall state.
+func wantKinds(t *testing.T, q QA, kinds, state string) {
+	t.Helper()
+	if got := kindStates(q); got != kinds || q.State != state {
+		t.Fatalf("kinds = %q state = %q, want %q %q", got, q.State, kinds, state)
 	}
 }
 
-func TestQAFailsToStart(t *testing.T) {
-	// Matrix detection failed: no CDN job, no lane.
-	f := qaStartFacts("completed", "failure", Job{Name: "Release / Detect QA matrix (isv)", Status: "completed", Conclusion: "failure"})
-	q := QALanes(f, nil, true)
-	if q.State != "failure" || q.Error != "QA could not start." || q.URL != "run2" || len(q.Lanes) != 0 {
-		t.Fatalf("no lanes: %+v", q)
+var (
+	allLabels      = []string{LabelQAPackages, LabelQATarballs, LabelQAContainers}
+	containersOnly = []Job{kj("containers"), lj(10, "ppg:releases:18:containers", "ubi9", "completed", "success")}
+)
+
+func TestQAKindsNothingStarted(t *testing.T) {
+	q := QALanes(kindFacts(nil, nil, nil), nil)
+	wantKinds(t, q, "packages=not_started tarballs=not_started containers=not_started", "waiting")
+	if q.Lanes == nil || len(q.Lanes) != 0 {
+		t.Fatalf("lanes = %+v", q.Lanes)
 	}
+}
+
+func TestQAKindsStarting(t *testing.T) {
+	q := QALanes(kindFacts([]string{LabelQAContainers}, nil, nil), nil)
+	wantKinds(t, q, "packages=not_started tarballs=not_started containers=starting", "running")
+}
+
+func TestQAKindsContainersOnly(t *testing.T) {
+	f := kindFacts([]string{LabelQAContainers}, []Run{hr(2, "completed", "success")}, map[int64][]Job{2: containersOnly})
+	q := QALanes(f, nil)
+	wantKinds(t, q, "packages=not_started tarballs=not_started containers=finished", "finished")
+	if q.Kinds[2].URL != "run2" || q.Kinds[0].URL != "" {
+		t.Fatalf("%+v", q.Kinds)
+	}
+	if len(q.Lanes) != 1 || q.Lanes[0].Kind != KindContainers || q.Lanes[0].runID != 2 || !q.Lanes[0].runDone {
+		t.Fatalf("%+v", q.Lanes)
+	}
+}
+
+func TestQAKindsTwoRuns(t *testing.T) {
+	f := kindFacts([]string{LabelQAContainers, LabelQAPackages},
+		[]Run{hr(2, "completed", "success"), hr(3, "in_progress", "")},
+		map[int64][]Job{2: containersOnly, 3: {kj("packages"), cj("isv", "in_progress", "")}})
+	q := QALanes(f, nil)
+	wantKinds(t, q, "packages=running tarballs=not_started containers=finished", "running")
+	if len(q.Lanes) != 1 || q.Lanes[0].Kind != KindContainers {
+		t.Fatalf("%+v", q.Lanes)
+	}
+}
+
+func TestQAKindsMultiKindRun(t *testing.T) {
+	f := kindFacts(allLabels, []Run{hr(2, "completed", "success")}, map[int64][]Job{2: {
+		kj("packages,tarballs,containers"),
+		lj(10, "ppg:releases:18:containers", "ubi9", "completed", "success"),
+		lj(11, "ppg:releases:18", "pg_tde", "completed", "success"),
+	}})
+	q := QALanes(f, nil)
+	wantKinds(t, q, "packages=finished tarballs=nothing containers=finished", "finished")
+	if len(q.Lanes) != 2 || q.Lanes[0].Kind != KindPackages || q.Lanes[1].Kind != KindContainers {
+		t.Fatalf("%+v", q.Lanes)
+	}
+}
+
+func TestQAKindsCDNFailed(t *testing.T) {
+	f := kindFacts([]string{LabelQAPackages}, []Run{hr(2, "completed", "failure")},
+		map[int64][]Job{2: {kj("packages"), cj("isv", "completed", "failure")}})
+	q := QALanes(f, nil)
+	wantKinds(t, q, "packages=failure tarballs=not_started containers=not_started", "failure")
+	if q.Kinds[0].Error != qaErrCDN || q.Error != qaErrCDN {
+		t.Fatalf("%+v", q)
+	}
+	// The CDN jobs of the QA run do not hold the sync back.
 	if st, _, run := SyncCards(f); st != string(StateSuccess) || run == nil || run.ID != 1 {
 		t.Fatalf("sync = %q %+v", st, run)
 	}
 	if got := DeriveStep(f); got != StepQA {
 		t.Fatalf("step = %s", got)
 	}
+}
 
-	// The CDN wait failed.
-	f = qaStartFacts("completed", "failure", cj("isv", "completed", "failure"))
-	q = QALanes(f, nil, true)
-	if q.State != "failure" || q.Error != "The download servers did not serve the pre-release in time." || q.URL != "run2" {
-		t.Fatalf("cdn failed: %+v", q)
+func TestQAKindsFanOutFailed(t *testing.T) {
+	f := kindFacts([]string{LabelQAPackages}, []Run{hr(2, "completed", "failure")},
+		map[int64][]Job{2: {kj("packages"), {Name: "Release / Detect QA matrix (isv)", Status: "completed", Conclusion: "failure"}}})
+	q := QALanes(f, nil)
+	if q.Kinds[0].State != "failure" || q.Kinds[0].Error != qaErrStart || q.Error != qaErrStart {
+		t.Fatalf("%+v", q)
 	}
-	// The CDN jobs of the QA run do not hold the sync back.
-	if st, _, _ := SyncCards(f); st != string(StateSuccess) {
-		t.Fatalf("sync with a failed QA-run CDN job = %q", st)
-	}
+}
 
-	// Still waiting for the CDN: running, with the run to link to.
-	f = qaStartFacts("in_progress", "", cj("isv", "in_progress", ""))
-	q = QALanes(f, nil, true)
-	if q.State != "running" || q.Error != "" || q.URL != "run2" {
-		t.Fatalf("cdn running: %+v", q)
+func TestQAKindsFirstFailureWinsError(t *testing.T) {
+	f := kindFacts(allLabels, []Run{hr(2, "completed", "failure")}, map[int64][]Job{2: {
+		kj("tarballs,containers"), cj("isv", "completed", "failure")}})
+	f.Jobs[3] = nil
+	f.HeadRuns = append(f.HeadRuns, hr(3, "completed", "failure"))
+	f.Jobs[3] = []Job{kj("packages"), {Name: "Release / Detect QA matrix (isv)", Status: "completed", Conclusion: "failure"}}
+	q := QALanes(f, nil)
+	wantKinds(t, q, "packages=failure tarballs=failure containers=failure", "failure")
+	if q.Error != qaErrStart {
+		t.Fatalf("error = %q, want the packages one", q.Error)
 	}
+}
 
-	// The run has not created a job yet.
-	f = qaStartFacts("queued", "")
-	if q = QALanes(f, nil, true); q.State != "running" || q.URL != "run2" {
-		t.Fatalf("queued: %+v", q)
+func TestQAKindsStrayFailedRun(t *testing.T) {
+	f := kindFacts([]string{LabelQATarballs}, []Run{hr(2, "completed", "failure")},
+		map[int64][]Job{2: {{Name: "Resolve the release", Status: "completed", Conclusion: "failure"}}})
+	q := QALanes(f, nil)
+	if k := q.Kinds[1]; k.State != "failure" || k.Error != qaErrStart || k.URL != "run2" {
+		t.Fatalf("%+v", q.Kinds)
 	}
-
-	// A later run that did nothing (another label event) is not a failure.
-	f = qaStartFacts("completed", "success")
-	if q = QALanes(f, nil, true); q.State != "running" {
-		t.Fatalf("no-op run: %+v", q)
+	// Not a labelled kind: a stray run does not touch it.
+	if q.Kinds[0].State != "not_started" {
+		t.Fatalf("%+v", q.Kinds)
 	}
+	if got := DeriveStep(f); got != StepQA {
+		t.Fatalf("step = %s", got)
+	}
+}
 
-	// Lanes ran: finished, whatever the conclusion.
-	f = qaStartFacts("completed", "failure", cj("isv", "completed", "success"),
-		Job{ID: 10, Name: JobLanePrefix + "packages / a", Status: "completed", Conclusion: "failure"})
-	if q = QALanes(f, nil, true); q.State != "finished" || len(q.Lanes) != 1 || q.Error != "" {
-		t.Fatalf("lanes: %+v", q)
+func TestQAKindsStrayStillGoing(t *testing.T) {
+	f := kindFacts([]string{LabelQATarballs}, []Run{hr(2, "completed", "failure"), hr(3, "in_progress", "")},
+		map[int64][]Job{2: {{Name: "Resolve the release", Status: "completed", Conclusion: "failure"}}})
+	if q := QALanes(f, nil); q.Kinds[1].State != "starting" {
+		t.Fatalf("%+v", q.Kinds)
+	}
+}
+
+func TestQAKindsRetrySupersedes(t *testing.T) {
+	f := kindFacts([]string{LabelQAPackages}, []Run{hr(2, "completed", "failure"), hr(3, "in_progress", "")},
+		map[int64][]Job{2: {kj("packages"), cj("isv", "completed", "failure")}, 3: {kj("packages")}})
+	q := QALanes(f, nil)
+	if k := q.Kinds[0]; k.State != "running" || k.URL != "run3" || k.Error != "" {
+		t.Fatalf("%+v", q.Kinds)
+	}
+}
+
+func TestQAKindsLabelRemovedByHand(t *testing.T) {
+	f := kindFacts(nil, []Run{hr(2, "completed", "success")}, map[int64][]Job{2: containersOnly})
+	wantKinds(t, QALanes(f, nil), "packages=not_started tarballs=not_started containers=finished", "finished")
+}
+
+func TestQAKindsJobThatDoesNotCount(t *testing.T) {
+	for name, job := range map[string]Job{
+		"skipped":    {Name: JobQAKindsPrefix + "containers", Status: "completed", Conclusion: "skipped"},
+		"failed":     {Name: JobQAKindsPrefix + "containers", Status: "completed", Conclusion: "failure"},
+		"empty":      kj(""),
+		"unexpanded": kj("${{ needs.resolve.outputs.qa_types }}"),
+		"all":        kj("all"),
+	} {
+		f := kindFacts([]string{LabelQAContainers}, []Run{hr(2, "completed", "success")},
+			map[int64][]Job{2: {job, lj(10, "ppg:releases:18:containers", "ubi9", "completed", "success")}})
+		if q := QALanes(f, nil); q.Kinds[2].State != "starting" || len(q.Lanes) != 0 {
+			t.Errorf("%s: %+v", name, q)
+		}
+	}
+}
+
+func TestQAKindsSkippedLanes(t *testing.T) {
+	f := kindFacts([]string{LabelQAContainers}, []Run{hr(2, "completed", "success")},
+		map[int64][]Job{2: {kj("containers"), lj(10, "ppg:releases:18:containers", "ubi9", "completed", "skipped")}})
+	q := QALanes(f, nil)
+	wantKinds(t, q, "packages=not_started tarballs=not_started containers=nothing", "finished")
+	if len(q.Lanes) != 0 {
+		t.Fatalf("%+v", q.Lanes)
+	}
+}
+
+func TestQAKindRunsAndAnnotationsOncePerRun(t *testing.T) {
+	f := kindFacts(allLabels, []Run{hr(2, "completed", "success"), hr(3, "completed", "success")},
+		map[int64][]Job{2: {kj("packages,tarballs")}, 3: {kj("containers")}})
+	runs := QAKindRuns(f)
+	if runs[KindPackages].ID != 2 || runs[KindTarballs].ID != 2 || runs[KindContainers].ID != 3 || len(runs) != 3 {
+		t.Fatalf("%+v", runs)
 	}
 }
 
@@ -444,8 +593,8 @@ func TestSyncCardsIgnoresUnexpandedSkippedJobs(t *testing.T) {
 	if st != string(StateQueued) || len(cards) != 0 || run != nil {
 		t.Fatalf("skipped: state=%q cards=%+v run=%+v", st, cards, run)
 	}
-	if q := QARun(f); q != nil {
-		t.Fatalf("QA run = %+v, want none", q)
+	if q := QAKindRuns(f); len(q) != 0 {
+		t.Fatalf("QA runs = %+v, want none", q)
 	}
 
 	// Whatever its state, a job with an unexpanded name is no instance.
@@ -486,10 +635,10 @@ func TestDeriveIgnoresActionRequiredRuns(t *testing.T) {
 		t.Fatalf("step = %s", got)
 	}
 
-	f = qaStartFacts("completed", "action_required")
-	q := QALanes(f, nil, true)
-	if q.State != "running" || q.Error != "" || q.URL != "" {
-		t.Fatalf("qa = %+v, want running with no run", q)
+	f = kindFacts([]string{LabelQAPackages}, []Run{hr(2, "completed", "action_required")}, nil)
+	q := QALanes(f, nil)
+	if q.State != "running" || q.Error != "" || q.Kinds[0].State != "starting" || q.Kinds[0].URL != "" {
+		t.Fatalf("qa = %+v, want starting with no run", q)
 	}
 	if st, _, run := SyncCards(f); st != string(StateSuccess) || run == nil || run.ID != 1 {
 		t.Fatalf("sync next to an action_required run = %q %+v", st, run)
@@ -518,43 +667,31 @@ func noLaneQAJobs() []Job {
 	}
 }
 
-// QA that ran and found nothing to run has finished, with no lanes.
-func TestQALanesFinishedWithNoLanes(t *testing.T) {
-	f := Facts{
-		Pull:     &Pull{HeadSHA: "h"},
-		HeadRuns: []Run{{ID: 1, WorkflowFile: WorkflowPR, HeadSHA: "h", Status: "completed", Conclusion: "success", HTMLURL: "run"}},
-		Jobs:     map[int64][]Job{1: noLaneQAJobs()},
-	}
-	q := QALanes(f, nil, true)
-	if q.State != "finished" || len(q.Lanes) != 0 || q.Lanes == nil || q.Error != "" || q.URL != "run" {
-		t.Fatalf("QA = %+v, want finished with no lanes", q)
+// QA that ran and found nothing to run has nothing to test, with no lanes.
+func TestQALanesNothingToRun(t *testing.T) {
+	f := kindFacts([]string{LabelQAPackages}, []Run{hr(2, "completed", "success")},
+		map[int64][]Job{2: append([]Job{kj("packages")}, noLaneQAJobs()...)})
+	q := QALanes(f, nil)
+	wantKinds(t, q, "packages=nothing tarballs=not_started containers=not_started", "finished")
+	if len(q.Lanes) != 0 || q.Lanes == nil || q.Error != "" {
+		t.Fatalf("QA = %+v", q)
 	}
 }
 
 // While that run is still going, QA is running: the lanes may yet appear.
 func TestQALanesNoLanesYetIsRunning(t *testing.T) {
-	jobs := noLaneQAJobs()[:3]
-	f := Facts{
-		Pull:     &Pull{HeadSHA: "h"},
-		HeadRuns: []Run{{ID: 1, WorkflowFile: WorkflowPR, HeadSHA: "h", Status: "in_progress", HTMLURL: "run"}},
-		Jobs:     map[int64][]Job{1: jobs},
-	}
-	if q := QALanes(f, nil, true); q.State != "running" {
+	f := kindFacts([]string{LabelQAPackages}, []Run{hr(2, "in_progress", "")},
+		map[int64][]Job{2: append([]Job{kj("packages")}, noLaneQAJobs()[:3]...)})
+	if q := QALanes(f, nil); q.State != "running" {
 		t.Fatalf("QA = %+v, want running", q)
 	}
 }
 
-// A successful run in which the QA fan-out never ran (only the wait for the
-// download servers did) is not a finished QA.
-func TestQALanesSuccessWithoutFanOutIsNotFinished(t *testing.T) {
-	jobs := noLaneQAJobs()[:3]
-	jobs = append(jobs, Job{ID: 9, Name: "Release", Status: "completed", Conclusion: "skipped"})
-	f := Facts{
-		Pull:     &Pull{HeadSHA: "h"},
-		HeadRuns: []Run{{ID: 1, WorkflowFile: WorkflowPR, HeadSHA: "h", Status: "completed", Conclusion: "success", HTMLURL: "run"}},
-		Jobs:     map[int64][]Job{1: jobs},
-	}
-	if q := QALanes(f, nil, true); q.State == "finished" {
-		t.Fatalf("QA = %+v, must not be finished when the fan-out was skipped", q)
+// A successful run without a kinds job reads as no QA run at all.
+func TestQALanesSuccessWithoutKindsJobIsNotFinished(t *testing.T) {
+	f := kindFacts([]string{LabelQAPackages}, []Run{hr(2, "completed", "success")},
+		map[int64][]Job{2: noLaneQAJobs()[:3]})
+	if q := QALanes(f, nil); q.State == "finished" {
+		t.Fatalf("QA = %+v, must not be finished without a kinds job", q)
 	}
 }

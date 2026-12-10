@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"path"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -474,9 +475,9 @@ func (s *Service) RetryQA(ctx context.Context, email, id, head string) error {
 	return nil
 }
 
-// RerunQA runs failed QA lanes again on the same QA run: the lane named lane,
-// or every failed one when lane is "". GitHub runs a job again only once the
-// whole run has completed, which is what QA "finished" means.
+// RerunQA runs failed QA lanes again, each on its own run: the lane named
+// lane, or every failed one when lane is "". GitHub runs a job again only once
+// its whole run has completed.
 func (s *Service) RerunQA(ctx context.Context, email, id, head, lane string) error {
 	s.actMu.Lock()
 	defer s.actMu.Unlock()
@@ -485,20 +486,25 @@ func (s *Service) RerunQA(ctx context.Context, email, id, head, lane string) err
 		return err
 	}
 	r, err := s.guard(ctx, id, head, func(r Release) bool {
-		return r.Step == StepQA && r.PR != 0 && r.QA != nil && r.QA.State == "finished" && r.QA.runID != 0
+		return r.Step == StepQA && r.PR != 0 && r.QA != nil
 	})
 	if err != nil {
 		return err
 	}
 	var failed []string
-	var jobID int64
-	for _, l := range r.QA.Lanes {
+	var runs []int64 // distinct runs of the failed lanes, in lane order
+	var one *Lane
+	for i, l := range r.QA.Lanes {
 		if l.State != StateFailure {
 			continue
 		}
-		if lane == "" || l.Name == lane {
-			failed = append(failed, JobLanePrefix+l.Name)
-			jobID = l.jobID
+		if lane != "" && l.Name != lane {
+			continue
+		}
+		failed = append(failed, JobLanePrefix+l.Name)
+		one = &r.QA.Lanes[i]
+		if l.runDone && !slices.Contains(runs, l.runID) {
+			runs = append(runs, l.runID)
 		}
 	}
 	switch {
@@ -506,10 +512,18 @@ func (s *Service) RerunQA(ctx context.Context, email, id, head, lane string) err
 		return fmt.Errorf("%w: no QA lane failed", ErrBadRequest)
 	case len(failed) == 0:
 		return fmt.Errorf("%w: %s is not a failed QA lane", ErrBadRequest, lane)
-	case lane == "":
-		err = s.gh.RerunFailedJobs(ctx, r.QA.runID)
+	case lane != "" && !one.runDone:
+		return fmt.Errorf("%w: %s cannot be re-run until its QA run has finished", ErrBadRequest, lane)
+	case lane != "":
+		err = s.gh.RerunJob(ctx, one.jobID)
+	case len(runs) == 0:
+		return fmt.Errorf("%w: no QA lane failed", ErrBadRequest)
 	default:
-		err = s.gh.RerunJob(ctx, jobID)
+		for _, run := range runs {
+			if err = s.gh.RerunFailedJobs(ctx, run); err != nil {
+				break
+			}
+		}
 	}
 	if err != nil {
 		return err

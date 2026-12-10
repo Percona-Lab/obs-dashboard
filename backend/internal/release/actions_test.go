@@ -31,15 +31,17 @@ func (fx *svcFixture) atChangelog(labels ...string) {
 	fx.withPR(labels...)
 }
 
-// atQA sets up a release at the qa step; lanes are given as job conclusions
-// by lane name, "" meaning no QA label yet.
+// atQA sets up a release at the qa step with the packages kind started (or
+// not, without qaLabel); its lanes are the given jobs.
 func (fx *svcFixture) atQA(qaLabel bool, runStatus string, lanes ...Job) {
 	labels := []string{LabelSync}
+	jobs := []Job{populateJob(100, "obs", "completed", "success")}
 	if qaLabel {
-		labels = append(labels, LabelQA)
+		labels = append(labels, LabelQAPackages)
+		jobs = append(jobs, kj("packages"))
 	}
 	fx.atChangelog(labels...)
-	jobs := append([]Job{populateJob(100, "obs", "completed", "success")}, lanes...)
+	jobs = append(jobs, lanes...)
 	conclusion := ""
 	if runStatus == "completed" {
 		conclusion = "success"
@@ -800,7 +802,7 @@ func TestActionCutListedWhilePending(t *testing.T) {
 
 // qaFailedToStart sets up a release whose QA run ended before any lane.
 func (fx *svcFixture) qaFailedToStart() {
-	fx.atChangelog(LabelSync, LabelQA)
+	fx.atChangelog(LabelSync, LabelQAPackages)
 	fx.withPRRun("completed", "success", populateJob(100, "obs", "completed", "success"))
 	fx.gh.runs = append(fx.gh.runs, Run{
 		ID: 11, Name: "Release PR", WorkflowFile: WorkflowPR, HeadSHA: testHead, Status: "completed", Conclusion: "failure",
@@ -824,7 +826,7 @@ func TestActionRetryQA(t *testing.T) {
 	fx.qaFailedToStart()
 	ctx := context.Background()
 	rel := fx.oneRelease(t)
-	if rel.Step != StepQA || rel.QA == nil || rel.QA.State != "failure" || rel.QA.Error != "QA could not start." || rel.QA.URL != "https://github.com/run/11" {
+	if rel.Step != StepQA || rel.QA == nil || rel.QA.State != "failure" || rel.QA.Error != "QA could not start." || rel.QA.Kinds[0].URL != "https://github.com/run/11" {
 		t.Fatalf("release: step=%q qa=%+v", rel.Step, rel.QA)
 	}
 	if err := fx.svc.Release(ctx, actor, relID, testHead, true); !errors.Is(err, ErrConflict) {
@@ -1062,7 +1064,7 @@ func TestActionRerunQAOneLane(t *testing.T) {
 		t.Fatalf("qa = %+v", qa)
 	}
 	fx.clock.advance(61 * time.Second)
-	if err := fx.svc.RerunQA(ctx, actor, id, testHead, "packages / pg_stat"); !errors.Is(err, ErrConflict) {
+	if err := fx.svc.RerunQA(ctx, actor, id, testHead, "packages / pg_stat"); !errors.Is(err, ErrBadRequest) {
 		t.Fatalf("rerun while running: err = %v", err)
 	}
 }
@@ -1102,8 +1104,8 @@ func TestActionRerunQARefused(t *testing.T) {
 	}{
 		{"QA still running", func(fx *svcFixture) {
 			fx.atQA(true, "in_progress", failedLane, Job{ID: 201, Name: JobLanePrefix + "packages / pg_stat", Status: "in_progress"})
-		}, testHead, "packages / pg_tde", ErrConflict},
-		{"QA not started", func(fx *svcFixture) { fx.atQA(false, "completed") }, testHead, "", ErrConflict},
+		}, testHead, "packages / pg_tde", ErrBadRequest},
+		{"QA not started", func(fx *svcFixture) { fx.atQA(false, "completed") }, testHead, "", ErrBadRequest},
 		{"stale head", func(fx *svcFixture) { fx.atQA(true, "completed", failedLane, passedLane) }, "oldhead", "", ErrConflict},
 		{"lane passed", func(fx *svcFixture) { fx.atQA(true, "completed", failedLane, passedLane) }, testHead, "packages / pg_stat", ErrBadRequest},
 		{"unknown lane", func(fx *svcFixture) { fx.atQA(true, "completed", failedLane, passedLane) }, testHead, "nope", ErrBadRequest},
@@ -1140,5 +1142,62 @@ func TestActionRerunQAGitHubRefuses(t *testing.T) {
 	// An accepted one does, even if GitHub still showed the run as finished.
 	if err := fx.svc.RerunQA(ctx, actor, id, testHead, ""); !errors.Is(err, ErrConflict) {
 		t.Fatalf("second rerun: err = %v", err)
+	}
+}
+
+// qaTwoRuns sets up a release whose packages lane failed in run 10 (also the
+// sync run) and whose containers lane failed in run 11, both completed.
+func (fx *svcFixture) qaTwoRuns(containersRunStatus string) {
+	fx.atChangelog(LabelSync, LabelQAPackages, LabelQAContainers)
+	fx.withPRRun("completed", "success", populateJob(100, "obs", "completed", "success"), kj("packages"),
+		laneJob(200, "ppg:releases:18 / pg_tde", "failure"))
+	concl := ""
+	if containersRunStatus == "completed" {
+		concl = "success"
+	}
+	fx.gh.runs = append(fx.gh.runs, Run{
+		ID: 11, Name: "Release PR", WorkflowFile: WorkflowPR, HeadSHA: testHead, Status: containersRunStatus, Conclusion: concl,
+		CreatedAt: fx.clock.now().Add(-10 * time.Minute),
+	})
+	fx.gh.jobs[11] = []Job{kj("containers"), laneJob(300, "ppg:releases:18:containers / ubi9", "failure")}
+}
+
+func TestActionRerunQAAcrossRuns(t *testing.T) {
+	fx := newFixture(t)
+	fx.qaTwoRuns("completed")
+	// Lanes are ordered by kind, so run 10 (packages) comes before run 11.
+	if err := fx.svc.RerunQA(context.Background(), actor, "20261111T143210", testHead, ""); err != nil {
+		t.Fatal(err)
+	}
+	got := fx.gh.callsOf("RerunFailedJobs")
+	if len(got) != 2 || got[0] != "RerunFailedJobs 10" || got[1] != "RerunFailedJobs 11" {
+		t.Fatalf("RerunFailedJobs = %v", got)
+	}
+}
+
+func TestActionRerunQASharedRunOnce(t *testing.T) {
+	fx := newFixture(t)
+	fx.atChangelog(LabelSync, LabelQAPackages, LabelQAContainers)
+	fx.withPRRun("completed", "success", populateJob(100, "obs", "completed", "success"), kj("packages,containers"),
+		laneJob(200, "ppg:releases:18 / pg_tde", "failure"), laneJob(201, "ppg:releases:18:containers / ubi9", "failure"))
+	if err := fx.svc.RerunQA(context.Background(), actor, "20261111T143210", testHead, ""); err != nil {
+		t.Fatal(err)
+	}
+	if got := fx.gh.callsOf("RerunFailedJobs"); len(got) != 1 || got[0] != "RerunFailedJobs 10" {
+		t.Fatalf("RerunFailedJobs = %v", got)
+	}
+}
+
+func TestActionRerunQALaneOfRunningRun(t *testing.T) {
+	fx := newFixture(t)
+	fx.qaTwoRuns("in_progress")
+	// The containers run is going; its failed lane cannot be re-run yet, but
+	// the packages lane of the finished run can.
+	err := fx.svc.RerunQA(context.Background(), actor, "20261111T143210", testHead, "ppg:releases:18:containers / ubi9")
+	if !errors.Is(err, ErrBadRequest) {
+		t.Fatalf("err = %v", err)
+	}
+	if n := len(fx.gh.callsOf("RerunJob")) + len(fx.gh.callsOf("RerunFailedJobs")); n != 0 {
+		t.Fatalf("%d re-run calls", n)
 	}
 }

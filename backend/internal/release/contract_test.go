@@ -61,3 +61,27 @@ func TestParseFreezeRunName(t *testing.T) {
 		}
 	}
 }
+
+func TestKindOfProject(t *testing.T) {
+	for project, want := range map[string]string{
+		"ppg:releases:18":                 KindPackages,
+		"ppg:releases:18:tarballs":        KindTarballs,
+		"ppg:releases:18:tarballs:ssl3":   KindTarballs,
+		"ppg:releases:18:containers":      KindContainers,
+		"ppg:releases:18:containers:ubi9": KindContainers,
+		"x:tarballs:containers":           KindContainers,
+		"ppg:releases:18:containersx":     KindPackages,
+		"ppg:releases:18:xtarballs":       KindPackages,
+	} {
+		if got := KindOfProject(project); got != want {
+			t.Errorf("KindOfProject(%q) = %q, want %q", project, got, want)
+		}
+	}
+}
+
+func TestQALabel(t *testing.T) {
+	if QALabel(KindContainers) != "qa-release-containers" || QALabel(KindTarballs) != "qa-release-tarballs" ||
+		QALabel(KindPackages) != "qa-release-packages" || QALabel("all") != "" {
+		t.Fatal("QALabel")
+	}
+}

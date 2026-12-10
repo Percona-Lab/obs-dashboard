@@ -204,10 +204,10 @@ func TestSnapshotDetailPerStep(t *testing.T) {
 	fx := newFixture(t)
 	fx.withBranch()
 	fx.withCutRun("completed", "success")
-	fx.withPR(LabelSync, LabelQA)
+	fx.withPR(LabelSync, LabelQAPackages)
 	fx.gh.artifacts["1:"+ArtifactChangelogs] = []byte(`{"ppg:staging:18":"## [18.6-6] generated\n"}`)
 	fx.withPRRun("in_progress", "",
-		populateJob(100, "obs", "completed", "success"),
+		populateJob(100, "obs", "completed", "success"), kj("packages"),
 		Job{ID: 200, Name: JobLanePrefix + "packages / pg_tde", Status: "in_progress", HTMLURL: "https://github.com/job/200"},
 	)
 	fx.gh.annotations[200] = []Annotation{{Level: "notice", Title: AnnotationJenkins, Message: "ppg:releases:18 https://jenkins/job/9"}}
@@ -1032,8 +1032,8 @@ func TestSnapshotReadsReleasesInParallel(t *testing.T) {
 func TestSnapshotReadsLaneAnnotationsInParallel(t *testing.T) {
 	fx := newFixture(t)
 	fx.withBranch()
-	fx.withPR(LabelQA)
-	fx.withPRRun("in_progress", "",
+	fx.withPR(LabelQAPackages)
+	fx.withPRRun("in_progress", "", kj("packages"),
 		Job{ID: 201, Name: JobLanePrefix + "a)", Status: "in_progress"},
 		Job{ID: 202, Name: JobLanePrefix + "b)", Status: "in_progress"})
 	// Each lane's annotations wait for the other lane's to be asked for.
@@ -1041,6 +1041,19 @@ func TestSnapshotReadsLaneAnnotationsInParallel(t *testing.T) {
 	fx.oneRelease(t)
 	if got := len(fx.gh.callsOf("Annotations")); got != 2 {
 		t.Fatalf("%d annotation reads, want 2", got)
+	}
+}
+
+func TestSnapshotReadsAnnotationsOncePerRun(t *testing.T) {
+	fx := newFixture(t)
+	fx.withBranch()
+	fx.withPR(LabelQAPackages, LabelQAContainers)
+	fx.withPRRun("in_progress", "", kj("packages,containers"),
+		lj(201, "ppg:releases:18", "a", "in_progress", ""),
+		lj(202, "ppg:releases:18:containers", "b", "in_progress", ""))
+	fx.oneRelease(t)
+	if got := len(fx.gh.callsOf("Annotations")); got != 2 {
+		t.Fatalf("%d annotation reads, want 2: a run shared by two kinds is read once", got)
 	}
 }
 
@@ -1233,8 +1246,16 @@ func TestReleaseJSONFields(t *testing.T) {
 		t.Errorf("sync_url = %#v", m["sync_url"])
 	}
 	qa, _ := m["qa"].(map[string]any)
-	if qa["state"] != "failure" || qa["url"] != "https://github.com/run/11" || qa["error"] != "QA could not start." {
+	if qa["state"] != "failure" || qa["error"] != "QA could not start." || qa["url"] != nil {
 		t.Errorf("qa = %#v", qa)
+	}
+	kinds, _ := qa["kinds"].([]any)
+	if len(kinds) != 3 {
+		t.Fatalf("qa.kinds = %#v", qa["kinds"])
+	}
+	if k, _ := kinds[0].(map[string]any); k["kind"] != "packages" || k["state"] != "failure" ||
+		k["error"] != "QA could not start." || k["url"] != "https://github.com/run/11" {
+		t.Errorf("qa.kinds[0] = %#v", kinds[0])
 	}
 	if lanes, ok := qa["lanes"].([]any); !ok || len(lanes) != 0 {
 		t.Errorf("qa.lanes = %#v, want an empty list", qa["lanes"])
