@@ -35,16 +35,17 @@ type mqMessage struct {
 // Consumer subscribes to one OBS instance's AMQP bus and updates the store
 // on build events.
 type Consumer struct {
-	inst   *obs.Instance
-	fleet  *obs.Fleet
-	prefix string
-	db     *sql.DB
-	hub    *hubpkg.Hub
-	ws     *workingset.WorkingSet
+	inst     *obs.Instance
+	fleet    *obs.Fleet
+	prefix   string
+	db       *sql.DB
+	hub      *hubpkg.Hub
+	ws       *workingset.WorkingSet
+	products obs.ProductSet
 }
 
-func NewConsumer(inst *obs.Instance, fleet *obs.Fleet, db *sql.DB, h *hubpkg.Hub, ws *workingset.WorkingSet) *Consumer {
-	return &Consumer{inst: inst, fleet: fleet, prefix: inst.MQRoutingPrefix, db: db, hub: h, ws: ws}
+func NewConsumer(inst *obs.Instance, fleet *obs.Fleet, db *sql.DB, h *hubpkg.Hub, ws *workingset.WorkingSet, products obs.ProductSet) *Consumer {
+	return &Consumer{inst: inst, fleet: fleet, prefix: inst.MQRoutingPrefix, db: db, hub: h, ws: ws, products: products}
 }
 
 // appendEvent writes evt to the store and notifies SSE clients.
@@ -168,7 +169,7 @@ func (c *Consumer) handle(ctx context.Context, msg amqp.Delivery) {
 		slog.Debug("mq: received raw message", "key", msg.RoutingKey, "payload", payload)
 	}
 
-	kind := obs.Classify(m.Project)
+	kind := obs.Classify(m.Project, c.products)
 
 	key := strings.TrimPrefix(msg.RoutingKey, c.prefix+".")
 	switch {
@@ -206,7 +207,7 @@ func (c *Consumer) handle(ctx context.Context, msg amqp.Delivery) {
 		c.appendEvent(&model.Event{
 			ID:       "evt_" + ulid.Make().String(),
 			Type:     model.EventCreated,
-			Tags:     obs.ProjectTags(m.Project),
+			Tags:     obs.ProjectTags(m.Project, c.products),
 			Project:  m.Project,
 			What:     fmt.Sprintf("project %s created", m.Project),
 			Why:      m.Sender,
@@ -224,7 +225,7 @@ func (c *Consumer) handle(ctx context.Context, msg amqp.Delivery) {
 		c.appendEvent(&model.Event{
 			ID:       "evt_" + ulid.Make().String(),
 			Type:     model.EventDeleted,
-			Tags:     obs.ProjectTags(m.Project),
+			Tags:     obs.ProjectTags(m.Project, c.products),
 			Project:  m.Project,
 			What:     fmt.Sprintf("project %s deleted", m.Project),
 			Why:      m.Comment,
@@ -240,7 +241,7 @@ func (c *Consumer) handle(ctx context.Context, msg amqp.Delivery) {
 		c.appendEvent(&model.Event{
 			ID:       "evt_" + ulid.Make().String(),
 			Type:     model.EventCreated,
-			Tags:     obs.ProjectTags(m.Project),
+			Tags:     obs.ProjectTags(m.Project, c.products),
 			Project:  m.Project,
 			Package:  m.Package,
 			What:     fmt.Sprintf("package %s created", m.Package),
@@ -252,7 +253,7 @@ func (c *Consumer) handle(ctx context.Context, msg amqp.Delivery) {
 		stub := &model.Package{
 			Project: m.Project,
 			Name:    m.Package,
-			Tags:    obs.ProjectTags(m.Project),
+			Tags:    obs.ProjectTags(m.Project, c.products),
 		}
 		c.ws.Signal(stub)
 
@@ -261,7 +262,7 @@ func (c *Consumer) handle(ctx context.Context, msg amqp.Delivery) {
 		c.appendEvent(&model.Event{
 			ID:       "evt_" + ulid.Make().String(),
 			Type:     model.EventDeleted,
-			Tags:     obs.ProjectTags(m.Project),
+			Tags:     obs.ProjectTags(m.Project, c.products),
 			Project:  m.Project,
 			Package:  m.Package,
 			What:     fmt.Sprintf("package %s deleted", m.Package),
@@ -355,7 +356,7 @@ func (c *Consumer) mergePackageTarget(m mqMessage, newState model.RollupState) *
 	return &model.Package{
 		Project:       m.Project,
 		Name:          m.Package,
-		Tags:          packageTags(m.Project, existingPkg),
+		Tags:          packageTags(m.Project, existingPkg, c.products),
 		RollupState:   worst,
 		OKTargets:     okCount,
 		TotalTargets:  len(targets),
@@ -368,8 +369,8 @@ func (c *Consumer) mergePackageTarget(m mqMessage, newState model.RollupState) *
 	}
 }
 
-func packageTags(project string, existing *model.Package) []string {
-	tags := obs.ProjectTags(project)
+func packageTags(project string, existing *model.Package, products obs.ProductSet) []string {
+	tags := obs.ProjectTags(project, products)
 	if existing == nil {
 		return tags
 	}

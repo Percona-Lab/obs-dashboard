@@ -291,7 +291,7 @@ func TestPollerCarriesForwardFailedInstance(t *testing.T) {
 		t.Fatal(err)
 	}
 	ws := workingset.New(64, time.Minute, time.Minute, 4)
-	p := NewPoller(fleet, db, time.Minute, hubpkg.New(), ws, nil)
+	p := NewPoller(fleet, db, time.Minute, hubpkg.New(), ws, nil, testProducts)
 	p.tick(context.Background())
 
 	got, err := store.GetPackage(db, "ppg:17", "deb-only")
@@ -345,7 +345,7 @@ func TestPollerCarriesForwardInstanceDownAtDiscovery(t *testing.T) {
 		}
 	}
 	ws := workingset.New(64, time.Minute, time.Minute, 4)
-	p := NewPoller(fleet, db, time.Minute, hubpkg.New(), ws, nil)
+	p := NewPoller(fleet, db, time.Minute, hubpkg.New(), ws, nil, testProducts)
 	p.tick(context.Background())
 
 	got, err := store.GetPackage(db, "ppg:17", "deb-only")
@@ -409,7 +409,7 @@ func TestPollerNoDuplicateWhenUndiscoveredInstanceAnswersResults(t *testing.T) {
 		t.Fatal(err)
 	}
 	fleet.SeedOwners([]*model.Package{mixed})
-	p := NewPoller(fleet, db, time.Minute, hubpkg.New(), workingset.New(64, time.Minute, time.Minute, 4), nil)
+	p := NewPoller(fleet, db, time.Minute, hubpkg.New(), workingset.New(64, time.Minute, time.Minute, 4), nil, testProducts)
 	p.tick(context.Background())
 
 	pg, err := store.GetPackage(db, "ppg:17", "pg")
@@ -475,7 +475,7 @@ func TestPollerRefreshesReleaseContainerTags(t *testing.T) {
 	}
 
 	ws := workingset.New(64, time.Minute, time.Minute, 4)
-	p := NewPoller(fleet, db, time.Minute, hubpkg.New(), ws, nil)
+	p := NewPoller(fleet, db, time.Minute, hubpkg.New(), ws, nil, testProducts)
 
 	dispatched := func() []string {
 		var names []string
@@ -504,5 +504,70 @@ func TestPollerRefreshesReleaseContainerTags(t *testing.T) {
 	p.tick(context.Background())
 	if got := dispatched(); len(got) != 1 || got[0] != "img" {
 		t.Fatalf("tick after the interval dispatched %v, want [img]", got)
+	}
+}
+
+func TestPollerTriggerRunsTick(t *testing.T) {
+	var searchHits atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasPrefix(r.URL.Path, "/search/") {
+			searchHits.Add(1)
+		}
+		w.Write([]byte(`<collection matches="0"></collection>`))
+	}))
+	defer srv.Close()
+	db, err := store.Open(":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+
+	g := &stubGate{wake: make(chan struct{}, 1)} // idle: never active
+	fleet := NewFleet(NewInstance(InstanceInfo{Slug: "opensuse", Root: "isv:percona"}, NewClient(srv.URL, "u", "p")))
+	p := NewPoller(fleet, db, time.Hour, hubpkg.New(), workingset.New(64, time.Minute, time.Minute, 4), g, testProducts)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go p.Run(ctx)
+
+	waitFor(t, func() bool { return searchHits.Load() == 1 }) // startup tick
+	p.Trigger()
+	waitFor(t, func() bool { return searchHits.Load() == 2 })
+	p.Trigger()
+	p.Trigger() // coalesces, must not block
+	waitFor(t, func() bool { return searchHits.Load() >= 3 })
+}
+
+func TestPollerSkipsNonProductProject(t *testing.T) {
+	var resultHits atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case strings.HasPrefix(r.URL.Path, "/search/project/id"):
+			w.Write([]byte(`<collection><project name="isv:percona:foo:staging:1"/></collection>`))
+		case strings.HasSuffix(r.URL.Path, "/_result"):
+			resultHits.Add(1)
+			w.Write([]byte(`<resultlist><result repository="r" arch="x86_64" state="building"><status package="pkg" code="building"/></result></resultlist>`))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+	db, err := store.Open(":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	fleet := NewFleet(NewInstance(InstanceInfo{Slug: "opensuse", Root: "isv:percona"}, NewClient(srv.URL, "u", "p")))
+	p := NewPoller(fleet, db, time.Minute, hubpkg.New(), workingset.New(64, time.Minute, time.Minute, 4), nil, testProducts)
+	p.tick(context.Background())
+
+	if resultHits.Load() != 0 {
+		t.Errorf("build results fetched for a non-product project")
+	}
+	pkgs, err := store.QueryPackages(db, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(pkgs) != 0 {
+		t.Errorf("stored %d packages for a non-product project, want 0", len(pkgs))
 	}
 }

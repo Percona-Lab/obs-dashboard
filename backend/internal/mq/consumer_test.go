@@ -14,6 +14,12 @@ import (
 	amqp "github.com/rabbitmq/amqp091-go"
 )
 
+type productSet map[string]bool
+
+func (s productSet) Has(id string) bool { return s[id] }
+
+var testProducts = productSet{"ppg": true, "tools": true}
+
 func TestMergePackageTargetPreservesDetailsForRepeatedState(t *testing.T) {
 	db, err := store.Open(":memory:")
 	if err != nil {
@@ -38,7 +44,7 @@ func TestMergePackageTargetPreservesDetailsForRepeatedState(t *testing.T) {
 	}
 
 	fleet := obs.SingleFleet(nil, "isv:percona")
-	consumer := &Consumer{db: db, inst: fleet.Default(), fleet: fleet, prefix: "opensuse.obs"}
+	consumer := &Consumer{db: db, inst: fleet.Default(), fleet: fleet, prefix: "opensuse.obs", products: testProducts}
 	merged := consumer.mergePackageTarget(mqMessage{
 		Project: "PR:pr-33:ppg:17",
 		Package: "pg_tde",
@@ -72,7 +78,7 @@ func TestBuildUnchangedWakesWorkingSet(t *testing.T) {
 	h := hubpkg.New()
 	inst := obs.NewInstance(obs.InstanceInfo{Name: "openSUSE", Slug: "opensuse", Root: "isv:percona", WebURL: "https://build.opensuse.org", MQRoutingPrefix: "opensuse.obs"}, nil)
 	fleet := obs.NewFleet(inst)
-	c := NewConsumer(fleet.Default(), fleet, db, h, ws)
+	c := NewConsumer(fleet.Default(), fleet, db, h, ws, testProducts)
 
 	// Seed a stored package with a building target (as if parked).
 	pkg := &model.Package{
@@ -122,7 +128,7 @@ func TestRepoPublishedWakesOnlyMatchingRepo(t *testing.T) {
 	ws := workingset.New(4, 30*time.Second, 5*time.Minute, 4)
 	inst := obs.NewInstance(obs.InstanceInfo{Name: "openSUSE", Slug: "opensuse", Root: "isv:percona", WebURL: "https://build.opensuse.org", MQRoutingPrefix: "opensuse.obs"}, nil)
 	fleet := obs.NewFleet(inst)
-	c := NewConsumer(fleet.Default(), fleet, db, hubpkg.New(), ws)
+	c := NewConsumer(fleet.Default(), fleet, db, hubpkg.New(), ws, testProducts)
 
 	seed := func(name, repo string, published bool) {
 		pkg := &model.Package{
@@ -174,7 +180,7 @@ func TestRepoPublishedWakesReleaseContainers(t *testing.T) {
 	ws := workingset.New(4, 30*time.Second, 5*time.Minute, 4)
 	inst := obs.NewInstance(obs.InstanceInfo{Name: "openSUSE", Slug: "opensuse", Root: "isv:percona", WebURL: "https://build.opensuse.org", MQRoutingPrefix: "opensuse.obs"}, nil)
 	fleet := obs.NewFleet(inst)
-	c := NewConsumer(fleet.Default(), fleet, db, hubpkg.New(), ws)
+	c := NewConsumer(fleet.Default(), fleet, db, hubpkg.New(), ws, testProducts)
 
 	now := time.Now().UTC()
 	yes, no := true, false
@@ -225,7 +231,7 @@ func TestConsumerCustomPrefixStampsInstance(t *testing.T) {
 	defer db.Close()
 	fleet, _, y := twoInstanceFleet()
 	ws := workingset.New(64, time.Minute, time.Minute, 4)
-	c := NewConsumer(y, fleet, db, hubpkg.New(), ws)
+	c := NewConsumer(y, fleet, db, hubpkg.New(), ws, testProducts)
 
 	body, _ := json.Marshal(map[string]string{"project": "percona:ppg:17", "package": "pg", "repository": "Debian_12", "arch": "aarch64"})
 	c.handle(context.Background(), amqp.Delivery{RoutingKey: "percona.obs.package.build_fail", Body: body})
@@ -250,7 +256,7 @@ func TestConsumerDropsOutOfRootProjects(t *testing.T) {
 	}
 	defer db.Close()
 	fleet, _, y := twoInstanceFleet()
-	c := NewConsumer(y, fleet, db, hubpkg.New(), workingset.New(64, time.Minute, time.Minute, 4))
+	c := NewConsumer(y, fleet, db, hubpkg.New(), workingset.New(64, time.Minute, time.Minute, 4), testProducts)
 	body, _ := json.Marshal(map[string]string{"project": "home:someone:ppg", "package": "pg", "repository": "R", "arch": "a"})
 	c.handle(context.Background(), amqp.Delivery{RoutingKey: "percona.obs.package.build_fail", Body: body})
 	pkgs, _ := store.QueryPackages(db, "")
@@ -278,7 +284,7 @@ func TestConsumerProjectDeleteIsInstanceScoped(t *testing.T) {
 	if err := store.UpsertPackageState(db, pkg, now); err != nil {
 		t.Fatal(err)
 	}
-	c := NewConsumer(y, fleet, db, hubpkg.New(), workingset.New(64, time.Minute, time.Minute, 4))
+	c := NewConsumer(y, fleet, db, hubpkg.New(), workingset.New(64, time.Minute, time.Minute, 4), testProducts)
 	body, _ := json.Marshal(map[string]string{"project": "percona:ppg:17"})
 	c.handle(context.Background(), amqp.Delivery{RoutingKey: "percona.obs.project.delete", Body: body})
 
@@ -303,7 +309,7 @@ func TestMergePackageTargetExactProject(t *testing.T) {
 		t.Fatal(err)
 	}
 	fleet := obs.SingleFleet(nil, "isv:percona")
-	consumer := &Consumer{db: db, inst: fleet.Default(), fleet: fleet, prefix: "opensuse.obs"}
+	consumer := &Consumer{db: db, inst: fleet.Default(), fleet: fleet, prefix: "opensuse.obs", products: testProducts}
 	merged := consumer.mergePackageTarget(mqMessage{Project: "ppg:17", Package: "pg", Repo: "RHEL_9", Arch: "x86_64"}, model.RollupBuilding)
 	if len(merged.Targets) != 1 || merged.Targets[0].Repo != "RHEL_9" {
 		t.Errorf("merged targets from a different project: %+v", merged.Targets)
