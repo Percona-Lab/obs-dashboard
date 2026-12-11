@@ -4,6 +4,7 @@ import type { ArtifactBinary, PackageRow, RepoInfo } from '../composables/useArt
 import { distroGroup } from '../composables/useArtifacts'
 import { formatArtifactTime } from '../lib/cve'
 import { useInstances } from '../composables/useInstances'
+import { useProducts } from '../composables/useProducts'
 import { obsProject, downloadBase, binaryUrl } from '../lib/instances'
 import { repoSetupSnippet } from '../lib/repoSetup'
 import InstanceBadge from './InstanceBadge.vue'
@@ -49,6 +50,7 @@ const showPackageList = computed(() => props.selectedRepo !== null || props.pack
 // ----- snippet -----
 
 const { instanceFor } = useInstances()
+const { selected: selectedProduct } = useProducts()
 
 // sudo toggle for the setup snippet: on by default (PG-2745), remembered
 // per browser. Storage access is best-effort — private windows and blocked
@@ -74,7 +76,7 @@ function setSudo(on: boolean) {
 const snippet = computed(() => {
   const repo = props.selectedRepo
   if (!repo) return ''
-  const project = props.packageRows[0]?.project ?? `ppg:${props.version}`
+  const project = props.packageRows[0]?.project ?? `${selectedProduct.value.id}:${props.version}`
   const inst = instanceFor(props.packageRows[0]?.instance)
   if (!inst) return ''
   return repoSetupSnippet(

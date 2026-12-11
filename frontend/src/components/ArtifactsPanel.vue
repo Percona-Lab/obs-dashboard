@@ -141,7 +141,7 @@ async function fetchRepos(versionKey: string) {
 async function fetchReleaseArtifacts(version: string) {
   pendingFetches.value++
   try {
-    const res = await fetch(`/api/releases/ppg/${version}/artifacts`)
+    const res = await fetch(`${props.artifactsContext.apiBase}/${version}/artifacts`)
     if (!res.ok) throw new Error(res.statusText)
     const data = await res.json() as ReleaseArtifactsResponse
     releaseArtifacts.value = data

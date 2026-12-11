@@ -1,12 +1,19 @@
 import { describe, it, expect } from 'vitest'
-import {
-  boardContexts, artifactsContexts, prArtifactsContexts,
-  PPG_DEVEL_CONTEXT, PPG_STAGING_CONTEXT, RELEASES_CONTEXT,
-} from './contexts'
+import { boardContexts, artifactsContexts, prArtifactsContexts } from './contexts'
+import type { Context } from '../types/api'
 import type { PRGroup, Product } from '../types/api'
 
 const tools: Product = { id: 'tools', label: 'Tools', unit_label: 'Tool', tiers: ['staging', 'releases'] }
 const ppg: Product = { id: 'ppg', label: 'PPG', unit_label: 'PostgreSQL', tiers: ['devel', 'staging', 'releases'] }
+
+// The contexts the dashboard had when PPG was its only product.
+const PPG_DEVEL_CONTEXT: Context = {
+  label: 'PPG Devel', apiBase: '/api/products/ppg/devel', prefix: 'ppg:devel', allowedSubprojects: ['containers', 'tarballs'],
+}
+const PPG_STAGING_CONTEXT: Context = {
+  label: 'PPG Staging', apiBase: '/api/products/ppg/staging', prefix: 'ppg:staging', allowedSubprojects: ['containers', 'tarballs'],
+}
+const RELEASES_CONTEXT: Context = { label: 'Releases', apiBase: '/api/releases/ppg', prefix: 'ppg:releases' }
 
 const group = (project: string): PRGroup => ({ packages: [{ project }] } as unknown as PRGroup)
 

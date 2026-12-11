@@ -2,6 +2,7 @@ import { onMounted, onUnmounted, type Ref } from 'vue'
 import type { Package, PRGroup, Event, Target, InstanceHealth } from '../types/api'
 import { projectInContext } from '../lib/project'
 import { applyInstanceHealth } from './useInstances'
+import { useProducts } from './useProducts'
 
 const SEVERITY: Record<string, number> = {
   broken: 5, failed: 4, unresolvable: 3, blocked: 2,
@@ -133,6 +134,9 @@ export function useRealtimeStream(
       } else if (msg.type === 'instance_health') {
         const { slug, health } = msg.data as { slug: string; health: InstanceHealth }
         applyInstanceHealth(slug, health)
+      } else if (msg.type === 'products_changed') {
+        // The list was edited in Settings; a selection that is gone resolves to the default.
+        void useProducts().load()
       }
     }
 

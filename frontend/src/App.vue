@@ -15,7 +15,8 @@ import type { Context } from './types/api'
 import type { WindowKey } from './types/overview'
 import type { CveView } from './types/cveReport'
 import { useCveReport } from './composables/useCveReport'
-import { PPG_DEVEL_CONTEXT, PPG_STAGING_CONTEXT, RELEASES_CONTEXT, prArtifactsContexts } from './lib/contexts'
+import { stagingContext, boardContexts, artifactsContexts as productArtifactsContexts, prArtifactsContexts } from './lib/contexts'
+import { useProducts } from './composables/useProducts'
 import { usePackages } from './composables/usePackages'
 import { useEvents } from './composables/useEvents'
 import { usePRPackages } from './composables/usePRPackages'
@@ -58,6 +59,12 @@ void qa.load()
 watch([qa.loaded, qa.enabled, mainTab], () => { mainTab.value = qaTabFallback(qa.loaded.value, qa.enabled.value, mainTab.value) as MainTab })
 qa.start(computed(() => mainTab.value === 'qa'))
 
+// Products: the switcher in the header scopes every tab but Overview.
+// main.ts loads the list before mounting; a list that could not be fetched
+// leaves the built-in default product.
+const { products, selectedId: productId, selected: product } = useProducts()
+const productIds = computed(() => (products.value.length > 0 ? products.value.map(p => p.id) : [product.value.id]))
+
 // Theme
 // Default to the OS color scheme; a manual toggle is remembered in
 // localStorage and takes precedence over the OS from then on.
@@ -89,7 +96,7 @@ function toggleTheme() {
 }
 
 // Context
-const selectedContext = ref<Context>(PPG_STAGING_CONTEXT)
+const selectedContext = ref<Context>(stagingContext(product.value))
 const selectedPrefix = computed(() => selectedContext.value.prefix)
 
 // Navigation state
@@ -148,6 +155,8 @@ const apiBase = computed(() => selectedContext.value.apiBase)
 const { data: allPackages, rawData: rawPackages, availableVersions, refresh: refreshPackages, filterByTags } = usePackages(apiBase, version, selectedContext)
 const { data: events, refresh: refreshEvents, filterEvents } = useEvents(apiBase, version)
 const { data: prGroups, refresh: refreshPR } = usePRPackages()
+// PR contexts exist once the first PR groups fetch has settled.
+const prGroupsLoaded = ref(false)
 
 // Reset to highest available only when a specific version is selected but no longer exists.
 // When version is '' (All), leave it alone — All is always valid.
@@ -157,7 +166,8 @@ watch(availableVersions, (vers) => {
   }
 })
 
-// Derive available contexts from PR groups data — one context per PR (all subprojects).
+// Derive available contexts from PR groups data — one context per PR that has
+// projects of the selected product (PR:<pr>:<product>:…).
 const contexts = computed<Context[]>(() => {
   const seen = new Set<string>()
   const prContexts: Context[] = []
@@ -167,6 +177,7 @@ const contexts = computed<Context[]>(() => {
       const parts = pkg.project.split(':')
       const prIdx = parts.findIndex(p => p.toLowerCase() === 'pr')
       if (prIdx < 0 || prIdx + 1 >= parts.length) continue
+      if (parts[prIdx + 2] !== product.value.id) continue
       const prSegment = parts[prIdx + 1] // "pr-92"
       if (seen.has(prSegment)) continue
       seen.add(prSegment)
@@ -185,13 +196,13 @@ const contexts = computed<Context[]>(() => {
     return nb - na
   })
 
-  return [PPG_DEVEL_CONTEXT, PPG_STAGING_CONTEXT, ...prContexts]
+  return [...boardContexts(product.value), ...prContexts]
 })
 
 // Artifacts panel state (lifted for URL sync)
 const artifactsVersion = ref('')
 const artifactsTab = ref<'packages' | 'containers' | 'tarballs'>('packages')
-const artifactsContext = ref<Context>(PPG_STAGING_CONTEXT)
+const artifactsContext = ref<Context>(stagingContext(product.value))
 
 // Overview panel state (lifted for URL sync)
 const overviewWindow = ref<WindowKey>('24h')
@@ -200,12 +211,10 @@ const overviewWindow = ref<WindowKey>('24h')
 const cveView = ref<CveView>('staging')
 useCveReport().start()
 
-// Artifacts contexts: PPG devel/staging + Releases + one context per (PR, tier).
+// Artifacts contexts: the product's devel/staging + Releases + one context per (PR, tier).
 const artifactsContexts = computed<Context[]>(() => [
-  PPG_DEVEL_CONTEXT,
-  PPG_STAGING_CONTEXT,
-  RELEASES_CONTEXT,
-  ...prArtifactsContexts(prGroups.value, 'ppg'), // TODO(task 6): selected product
+  ...productArtifactsContexts(product.value),
+  ...prArtifactsContexts(prGroups.value, product.value.id),
 ])
 
 useUrlState({
@@ -222,6 +231,9 @@ useUrlState({
   activeInstances,
   cveView,
   qaMajor,
+  productId,
+  productIds,
+  prContextsLoaded: prGroupsLoaded,
 })
 
 const filteredPackages = computed(() => filterByTags(activeTags.value, activeInstances.value))
@@ -251,7 +263,7 @@ async function refresh() {
     await Promise.all([
       refreshPackages(),
       eventsOpts ? refreshEvents(eventsOpts) : Promise.resolve(),
-      refreshPR(),
+      refreshPR().finally(() => { prGroupsLoaded.value = true }),
     ])
     updatedAt.value = new Date().toISOString()
   } finally {
@@ -322,6 +334,7 @@ watch(selectedContext, () => refresh())
       </template>
       <ArtifactsPanel
         v-else-if="mainTab === 'artifacts'"
+        :key="product.id"
         :artifacts-contexts="artifactsContexts"
         :artifacts-version="artifactsVersion"
         :artifacts-context="artifactsContext"

@@ -33,9 +33,9 @@ export function sortRows(rows: CveRow[], isNew: (k: string) => boolean): CveRow[
   return flagged.sort((a, b) => Number(b.fresh) - Number(a.fresh)).map(f => f.row)
 }
 
-// PG major: the project segment right after "ppg:staging:" or "ppg:releases:".
+// Major: the project segment right after "<product>:staging:" or "<product>:releases:".
 function pgMajor(project: string): number | null {
-  const m = /^ppg:(?:staging|releases):(\d+)(?::|$)/.exec(project)
+  const m = /^[^:]+:(?:staging|releases):(\d+)(?::|$)/.exec(project)
   return m ? Number(m[1]) : null
 }
 
