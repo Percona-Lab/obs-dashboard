@@ -16,6 +16,23 @@ new variable or setting belongs under `### Added` or `### Changed`.
 
 ## [Unreleased]
 
+### Added
+
+- The dashboard supports more products than PPG. `percona/obs-packaging` now has a second product, `tools` (`percona-release` today), and its projects are tracked like PPG's. A product switcher in the header scopes the Builds, Artifacts, Release and CVEs tabs to one product; the choice is kept in the URL as `product=`, and links without it open the default product. The Overview stays one page for all products, grouped by product.
+- Products are managed in Settings → General → Products: add, rename, reorder and remove, by signed-in users. A product is the first segment of its OBS project names (`tools` for `tools:staging:percona-release`). The list starts with PPG and Tools, so nothing has to be configured. A change applies at once, with no restart. Removing a product hides it and stops polling it; its data is kept and comes back if the product is added again. The first product in the list is the default.
+- A tier appears when its projects exist: Tools has no `devel` projects yet, so it has no Devel context until `tools:devel` is created.
+
+### Changed
+
+- The version selector is captioned "Project" instead of "Version", since a product's units can be names (`percona-release`) as well as PostgreSQL majors.
+- CVE summaries name the unit with the product's unit label: "PostgreSQL 17, 18" instead of "PG 17, 18".
+- The QA tab still covers PPG only and is hidden while another product is selected: `percona/obs-packaging` has no nightly QA for tools yet.
+- `/api/releases/ppg/{version}/…` is now `/api/releases/{product}/{version}/…`; the old paths keep working.
+
+### Fixed
+
+- The repositories listed for a project no longer include those of a sibling project whose name starts the same way.
+
 ## [0.4.0] - 2026-12-10
 
 ### Changed
