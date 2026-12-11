@@ -13,7 +13,7 @@ const PPG_DEVEL_CONTEXT: Context = {
 const PPG_STAGING_CONTEXT: Context = {
   label: 'PPG Staging', apiBase: '/api/products/ppg/staging', prefix: 'ppg:staging', allowedSubprojects: ['containers', 'tarballs'],
 }
-const RELEASES_CONTEXT: Context = { label: 'Releases', apiBase: '/api/releases/ppg', prefix: 'ppg:releases' }
+const RELEASES_CONTEXT: Context = { label: 'Releases', apiBase: '/api/releases/ppg', prefix: 'ppg:releases', anyUnit: true }
 
 const group = (project: string): PRGroup => ({ packages: [{ project }] } as unknown as PRGroup)
 
@@ -37,7 +37,7 @@ describe('board and artifacts contexts', () => {
     for (const tiers of [['staging'], ['staging', 'releases']] as Product['tiers'][]) {
       expect(artifactsContexts({ ...tools, tiers })).toEqual([
         expect.objectContaining({ label: 'Tools Staging' }),
-        { label: 'Releases', apiBase: '/api/releases/tools', prefix: 'tools:releases' },
+        { label: 'Releases', apiBase: '/api/releases/tools', prefix: 'tools:releases', anyUnit: true },
       ])
     }
   })

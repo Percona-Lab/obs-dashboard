@@ -59,6 +59,7 @@ export function usePackages(
       data.value.map(p => p.project),
       ctx.prefix,
       ctx.allowedSubprojects,
+      ctx.anyUnit,
     )
   })
 
@@ -72,7 +73,7 @@ export function usePackages(
         // Shared common trees live outside the context prefix and are
         // always shown, as are non-numeric projects in catch-all contexts;
         // everything else scopes to the key.
-        if (!scopedByVersion(pkg.project, ctx.prefix, ctx.allowedSubprojects)) return true
+        if (!scopedByVersion(pkg.project, ctx.prefix, ctx.allowedSubprojects, ctx.anyUnit)) return true
         return matchesVersionKey(pkg.project, ctx.prefix, ver, ctx.allowedSubprojects)
       })
       .sort((a, b) => (SEVERITY[b.rollup_state] ?? 0) - (SEVERITY[a.rollup_state] ?? 0))

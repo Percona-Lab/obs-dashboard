@@ -32,7 +32,7 @@ export function boardContexts(p: Product): Context[] {
 export function artifactsContexts(p: Product): Context[] {
   return [
     ...boardContexts(p),
-    { label: 'Releases', apiBase: `/api/releases/${p.id}`, prefix: `${p.id}:releases` },
+    { label: 'Releases', apiBase: `/api/releases/${p.id}`, prefix: `${p.id}:releases`, anyUnit: true },
   ]
 }
 

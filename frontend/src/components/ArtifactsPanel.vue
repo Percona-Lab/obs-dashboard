@@ -82,6 +82,7 @@ const availableVersions = computed<string[]>(() => {
     artifactsPackages.value.map(p => p.project),
     ctx.prefix,
     ctx.allowedSubprojects,
+    ctx.anyUnit,
   )
 })
 

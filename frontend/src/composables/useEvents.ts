@@ -43,7 +43,7 @@ export function useEvents(apiBase: MaybeRef<string>, version: MaybeRef<string>) 
     // The prefix root (project-level events) and the shared common trees
     // are always shown, as are non-numeric projects in catch-all contexts;
     // everything else scopes to the key.
-    if (!scopedByVersion(event.project, ctx.prefix, ctx.allowedSubprojects)) return true
+    if (!scopedByVersion(event.project, ctx.prefix, ctx.allowedSubprojects, ctx.anyUnit)) return true
     return matchesVersionKey(event.project, ctx.prefix, key, ctx.allowedSubprojects)
   }
 

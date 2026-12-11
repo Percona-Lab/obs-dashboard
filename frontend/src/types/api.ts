@@ -12,6 +12,9 @@ export interface Context {
    *  (e.g. "containers"); all others become <ver>:<sub> version-extension
    *  entries. Undefined = catch-all (PR/Releases contexts). */
   allowedSubprojects?: string[]
+  /** Catch-all context whose version segment is a unit name rather than a
+   *  number (Releases): non-numeric units are kept as plain keys. */
+  anyUnit?: boolean
 }
 
 export interface Trigger {
