@@ -109,6 +109,19 @@ func productError(w http.ResponseWriter, err error) {
 	http.Error(w, err.Error(), code)
 }
 
+// maxProductBody caps the request body of the product management routes.
+const maxProductBody = 4 << 10
+
+// storedProduct returns the product as the registry stored it (labels trimmed).
+func storedProduct(products ProductRegistry, id string) model.Product {
+	for _, p := range products.List() {
+		if p.ID == id {
+			return p
+		}
+	}
+	return model.Product{ID: id}
+}
+
 // mountProductWrites registers the product management routes; the caller
 // supplies the auth middleware. h gets a products_changed message after each
 // successful mutation.
@@ -117,6 +130,7 @@ func mountProductWrites(r chi.Router, products ProductRegistry, h *hub.Hub) {
 
 	r.Post("/api/settings/products", func(w http.ResponseWriter, r *http.Request) {
 		var p model.Product
+		r.Body = http.MaxBytesReader(w, r.Body, maxProductBody)
 		if err := json.NewDecoder(r.Body).Decode(&p); err != nil {
 			http.Error(w, "invalid JSON body", http.StatusBadRequest)
 			return
@@ -128,7 +142,7 @@ func mountProductWrites(r chi.Router, products ProductRegistry, h *hub.Hub) {
 		changed()
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusCreated)
-		_ = json.NewEncoder(w).Encode(p)
+		_ = json.NewEncoder(w).Encode(storedProduct(products, p.ID))
 	})
 
 	r.Put("/api/settings/products/{id}", func(w http.ResponseWriter, r *http.Request) {
@@ -136,6 +150,7 @@ func mountProductWrites(r chi.Router, products ProductRegistry, h *hub.Hub) {
 			Label     string `json:"label"`
 			UnitLabel string `json:"unit_label"`
 		}
+		r.Body = http.MaxBytesReader(w, r.Body, maxProductBody)
 		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 			http.Error(w, "invalid JSON body", http.StatusBadRequest)
 			return
@@ -147,7 +162,7 @@ func mountProductWrites(r chi.Router, products ProductRegistry, h *hub.Hub) {
 		}
 		changed()
 		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(model.Product{ID: id, Label: body.Label, UnitLabel: body.UnitLabel})
+		_ = json.NewEncoder(w).Encode(storedProduct(products, id))
 	})
 
 	r.Delete("/api/settings/products/{id}", func(w http.ResponseWriter, r *http.Request) {
@@ -163,6 +178,7 @@ func mountProductWrites(r chi.Router, products ProductRegistry, h *hub.Hub) {
 		var body struct {
 			Direction string `json:"direction"`
 		}
+		r.Body = http.MaxBytesReader(w, r.Body, maxProductBody)
 		if err := json.NewDecoder(r.Body).Decode(&body); err != nil || (body.Direction != "up" && body.Direction != "down") {
 			http.Error(w, "direction must be up or down", http.StatusBadRequest)
 			return

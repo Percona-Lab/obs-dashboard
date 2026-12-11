@@ -6,6 +6,7 @@ import (
 	"errors"
 	"regexp"
 	"slices"
+	"strings"
 	"sync"
 	"sync/atomic"
 
@@ -23,7 +24,8 @@ var (
 var idRe = regexp.MustCompile(`^[a-z][a-z0-9-]*$`)
 
 // reserved ids collide with project-name shapes the classifier understands.
-var reserved = map[string]bool{"pr": true, "common": true, "ppgcommon": true}
+var reserved = map[string]bool{"pr": true, "common": true, "ppgcommon": true,
+	"release": true, "container": true, "tarball": true}
 
 var seed = []model.Product{
 	{ID: "ppg", Label: "PPG", UnitLabel: "PostgreSQL"},
@@ -86,6 +88,7 @@ func (r *Registry) Default() model.Product { return (*r.list.Load())[0] }
 func (r *Registry) OnChange(fn func()) { r.hook.Store(&fn) }
 
 func (r *Registry) Add(p model.Product) error {
+	p.Label, p.UnitLabel = strings.TrimSpace(p.Label), strings.TrimSpace(p.UnitLabel)
 	if err := validate(p); err != nil {
 		return err
 	}
@@ -98,6 +101,7 @@ func (r *Registry) Add(p model.Product) error {
 }
 
 func (r *Registry) Update(id, label, unitLabel string) error {
+	label, unitLabel = strings.TrimSpace(label), strings.TrimSpace(unitLabel)
 	if label == "" || unitLabel == "" {
 		return ErrInvalid
 	}

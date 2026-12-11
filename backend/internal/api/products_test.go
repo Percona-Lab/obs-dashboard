@@ -315,3 +315,44 @@ func TestProductQueryDefault(t *testing.T) {
 }
 
 func testProducts() ProductRegistry { return newFakeRegistry() }
+
+func realRegistry(t *testing.T) *product.Registry {
+	t.Helper()
+	db, err := store.Open(filepath.Join(t.TempDir(), "reg.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { db.Close() })
+	reg, err := product.NewRegistry(db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return reg
+}
+
+func TestProductsWritesReturnTrimmedStoredProduct(t *testing.T) {
+	h, _, _, sid := productsRouter(t, realRegistry(t))
+	rec := doJSON(h, "POST", "/api/settings/products", `{"id":"mysql","label":"  MySQL ","unit_label":" Version  "}`, sid)
+	var got model.Product
+	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil || rec.Code != 201 {
+		t.Fatalf("add: %d %s", rec.Code, rec.Body)
+	}
+	if got.Label != "MySQL" || got.UnitLabel != "Version" {
+		t.Errorf("POST returned %+v, want trimmed", got)
+	}
+	rec = doJSON(h, "PUT", "/api/settings/products/mysql", `{"label":" My ","unit_label":" V "}`, sid)
+	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil || got.Label != "My" || got.UnitLabel != "V" {
+		t.Errorf("PUT returned %d %s, want trimmed", rec.Code, rec.Body)
+	}
+	if rec := doJSON(h, "POST", "/api/settings/products", `{"id":"blank","label":"   ","unit_label":"U"}`, sid); rec.Code != http.StatusBadRequest {
+		t.Errorf("whitespace-only label: %d, want 400", rec.Code)
+	}
+}
+
+func TestProductsWriteBodyIsCapped(t *testing.T) {
+	h, _, _, sid := productsRouter(t, newFakeRegistry())
+	big := `{"id":"x","label":"` + strings.Repeat("a", 8<<10) + `","unit_label":"U"}`
+	if rec := doJSON(h, "POST", "/api/settings/products", big, sid); rec.Code != http.StatusBadRequest {
+		t.Errorf("oversized body: %d, want 400", rec.Code)
+	}
+}

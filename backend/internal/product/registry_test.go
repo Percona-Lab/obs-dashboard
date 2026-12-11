@@ -102,7 +102,7 @@ func TestMutationsPersist(t *testing.T) {
 
 func TestValidation(t *testing.T) {
 	r, _ := newReg(t)
-	for _, id := range []string{"", "Tools", "1x", "a b", "pr", "common", "ppgcommon"} {
+	for _, id := range []string{"", "Tools", "1x", "a b", "pr", "common", "ppgcommon", "release", "container", "tarball"} {
 		if err := r.Add(model.Product{ID: id, Label: "L", UnitLabel: "U"}); !errors.Is(err, ErrInvalid) {
 			t.Errorf("id %q: got %v", id, err)
 		}
@@ -112,6 +112,12 @@ func TestValidation(t *testing.T) {
 	}
 	if err := r.Add(model.Product{ID: "ok", Label: "L", UnitLabel: ""}); !errors.Is(err, ErrInvalid) {
 		t.Errorf("empty unit: %v", err)
+	}
+	if err := r.Add(model.Product{ID: "ok", Label: "  ", UnitLabel: "U"}); !errors.Is(err, ErrInvalid) {
+		t.Errorf("blank label: %v", err)
+	}
+	if err := r.Update("ppg", " ", "U"); !errors.Is(err, ErrInvalid) {
+		t.Errorf("update blank label: %v", err)
 	}
 	if err := r.Update("ppg", "", "U"); !errors.Is(err, ErrInvalid) {
 		t.Errorf("update empty label: %v", err)
@@ -228,4 +234,20 @@ func TestConcurrentReadWrite(t *testing.T) {
 	}
 	close(stop)
 	wg.Wait()
+}
+
+func TestLabelsAreTrimmed(t *testing.T) {
+	r, _ := newReg(t)
+	if err := r.Add(model.Product{ID: "ok", Label: " L ", UnitLabel: " U "}); err != nil {
+		t.Fatal(err)
+	}
+	if p, _ := r.Get("ok"); p.Label != "L" || p.UnitLabel != "U" {
+		t.Errorf("add stored %+v", p)
+	}
+	if err := r.Update("ok", " L2 ", " U2 "); err != nil {
+		t.Fatal(err)
+	}
+	if p, _ := r.Get("ok"); p.Label != "L2" || p.UnitLabel != "U2" {
+		t.Errorf("update stored %+v", p)
+	}
 }
