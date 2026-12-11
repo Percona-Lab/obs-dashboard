@@ -3,6 +3,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { mount, flushPromises } from '@vue/test-utils'
 import CveExposureTable from './CveExposureTable.vue'
 import { useAuth, resetAuthForTests } from '../composables/useAuth'
+import { useProducts, resetProductsForTests } from '../composables/useProducts'
 import type { OverviewProject } from '../types/overview'
 
 const vulnerable: OverviewProject[] = [{
@@ -59,5 +60,29 @@ describe('CveExposureTable rescan button', () => {
     await flushPromises()
     expect(useAuth().signedIn.value).toBe(false)
     expect(w.find('[data-testid="cve-rescan"]').exists()).toBe(false)
+  })
+})
+
+describe('CveExposureTable sections', () => {
+  const img = (project: string) => ({ project, rebuilds: 0, images: [{ project: 'x', name: 'img', repo: 'images', base_os: '', critical: 1, high: 0, oldest_open_days: 2, avg_fix_hours: 0 }] })
+  const projects: OverviewProject[] = [img('ppg:releases:17'), img('ppg:devel:17'), img('tools:staging:1')]
+  const ppg = { id: 'ppg', label: 'PPG', unit_label: 'PostgreSQL', tiers: ['devel'] as never }
+  const tools = { id: 'tools', label: 'Tools', unit_label: 'Tool', tiers: ['devel'] as never }
+  const cats = (w: ReturnType<typeof mountTable>) => w.findAll('span.uppercase').map(s => s.text()).filter(t => ['Devel', 'Staging', 'Releases', 'PRs'].includes(t))
+
+  it('two products: titled sections with their categories', () => {
+    resetProductsForTests()
+    useProducts().products.value = [ppg, tools]
+    const w = mountTable(projects)
+    expect(w.findAll('[data-testid="product-title"]').map(t => t.text())).toEqual(['PPG', 'Tools'])
+    expect(cats(w)).toEqual(['Devel', 'Releases', 'Staging'])
+  })
+
+  it('one product: category titles as before', () => {
+    resetProductsForTests()
+    useProducts().products.value = [ppg]
+    const w = mountTable(projects.slice(0, 2))
+    expect(w.findAll('[data-testid="product-title"]').map(t => t.text())).toEqual(['PPG'])
+    expect(cats(w)).toEqual(['Devel', 'Releases'])
   })
 })

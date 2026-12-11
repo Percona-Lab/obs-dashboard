@@ -2,7 +2,7 @@
 import { computed, reactive } from 'vue'
 import type { OverviewProject } from '../types/overview'
 import type { CveScan } from '../types/api'
-import { oldestOpenLabel, oldestOpenColor, groupOverviewProjects, formatFixHours } from '../lib/overview'
+import { oldestOpenLabel, oldestOpenColor, groupByCategory, groupOverviewProjects, formatFixHours } from '../lib/overview'
 import { latestScanTime } from '../lib/cve'
 import CveFindingsTable from './CveFindingsTable.vue'
 import { useProducts } from '../composables/useProducts'
@@ -26,8 +26,9 @@ const projectsWithCves = computed(() =>
 const { products, selected } = useProducts()
 const productList = computed(() => products.value.length > 0 ? products.value : [selected.value])
 
-// One section per product, then shared and PR rows, preserving snapshot order within each.
-const groups = computed(() => groupOverviewProjects(projectsWithCves.value, productList.value))
+// One section per product, then shared and PR rows, each split into Devel / Staging / Releases / PRs, preserving snapshot order within each.
+const groups = computed(() => groupOverviewProjects(projectsWithCves.value, productList.value)
+  .map(s => ({ ...s, categories: groupByCategory(s.rows, p => p.project) })))
 
 // Keyed by project path (not array index) so expansion survives snapshot
 // replacement from SSE updates. Multiple rows may be open at once.
@@ -187,15 +188,17 @@ const { rescanBusy, rescanMsg, rescanFailed, rescan } = useCveRescan()
       <span class="text-right">Avg fix time</span>
     </div>
 
-    <template v-for="group in groups" :key="group.key">
+    <template v-for="section in groups" :key="section.key">
+      <div data-testid="product-title" class="p-[9px_20px] border-b border-border text-[12px] font-bold text-text-primary">{{ section.title }}</div>
+      <template v-for="group in section.categories" :key="group.category">
       <!-- Category separator row: plain card surface + secondary label so it
            reads distinctly from the tinted (bg-card-2) column-header band. -->
       <div class="flex items-center gap-2 p-[9px_20px] border-b border-border">
-        <span class="text-[10.5px] font-bold uppercase tracking-[0.06em] text-text-secondary">{{ group.title }}</span>
+        <span class="text-[10.5px] font-bold uppercase tracking-[0.06em] text-text-secondary">{{ group.category }}</span>
         <span class="flex-1 border-t border-border" />
       </div>
 
-      <template v-for="p in group.rows" :key="p.project">
+      <template v-for="p in group.items" :key="p.project">
       <button
         type="button"
         class="w-full text-left p-[11px_20px] border-b border-border grid grid-cols-[1fr_90px_90px_130px_130px] gap-3 items-center"
@@ -293,6 +296,7 @@ const { rescanBusy, rescanMsg, rescanFailed, rescan } = useCveRescan()
           </div>
         </template>
       </div>
+      </template>
       </template>
     </template>
   </div>
