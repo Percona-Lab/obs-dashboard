@@ -167,10 +167,14 @@ the next poll; events already stored keep the tags they were written with.
   `product=ppg`, so nothing breaks.
 - `/api/pr/…` is unchanged: a PR is not owned by one product.
 - `/api/release/units`, `/api/release/releases`, `/api/release/history`,
-  `/api/release/freeze`, `/api/cve/report`, `/api/cve/scans`,
-  `/api/cve/findings` and `/api/qa` take `?product=<id>`; without it they
-  answer for the default product. *(my call: one parameter, old clients keep
-  working)*
+  `/api/release/freeze` and `/api/cve/report` take `?product=<id>`; without
+  it they answer for the default product. *(my call: one parameter, old
+  clients keep working)*
+- `/api/cve/scans` and `/api/cve/findings` accept `?product=<id>` as a
+  filter (that product's staging and releases trees) but do not default to
+  a product: without it they behave as before. *(my call, made during the
+  build: no caller needs a default there)*
+- `/api/qa` is unchanged while QA waits for upstream.
 - `/api/overview` stays cross-product.
 
 ### Frontend
