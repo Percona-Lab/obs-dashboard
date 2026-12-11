@@ -153,7 +153,7 @@ const customTo = ref<string | null>(null)
 
 // Data fetching
 // A PR context holds the whole PR; another product's PR projects are hidden.
-const inSelectedProduct = (project: string) => projectInProduct(project, product.value.id, productIds.value)
+const inSelectedProduct = (project: string) => projectInProduct(project, product.value.id)
 const apiBase = computed(() => selectedContext.value.apiBase)
 const { data: allPackages, rawData: rawPackages, availableVersions, refresh: refreshPackages, filterByTags } = usePackages(apiBase, version, selectedContext, inSelectedProduct)
 const { data: events, refresh: refreshEvents, filterEvents } = useEvents(apiBase, version)

@@ -37,10 +37,12 @@ export function artifactsContexts(p: Product): Context[] {
 }
 
 // prBoardContexts: one board context per PR, newest first. A PR is listed
-// under the products it has projects of; a PR with no project of any product
-// (only shared trees such as PR:<pr>:common) is listed under every product.
+// under a product when it has a project of that product, or when it has no
+// project of any listed product and has a PR:<pr>:common project (listed under
+// every product). A PR made only of unlisted-product projects is not listed.
 export function prBoardContexts(groups: PRGroup[], productId: string, productIds: string[]): Context[] {
-  const owners = new Map<string, Set<string>>() // PR segment → products it touches
+  const owners = new Map<string, Set<string>>() // PR segment → listed products it touches
+  const withCommon = new Set<string>() // PR segments with a PR:<pr>:common project
   for (const group of groups) {
     for (const pkg of group.packages) {
       const parts = pkg.project.split(':')
@@ -50,11 +52,12 @@ export function prBoardContexts(groups: PRGroup[], productId: string, productIds
       if (!owners.has(prSegment)) owners.set(prSegment, new Set())
       const owner = prProjectProduct(pkg.project, productIds)
       if (owner !== undefined) owners.get(prSegment)!.add(owner)
+      if (parts[prIdx + 2] === 'common') withCommon.add(prSegment)
     }
   }
   const prNumber = (segment: string) => parseInt(segment.replace(/^pr-/i, ''))
   return [...owners]
-    .filter(([, products]) => products.size === 0 || products.has(productId))
+    .filter(([segment, products]) => products.has(productId) || (products.size === 0 && withCommon.has(segment)))
     .map(([prSegment]) => prSegment)
     .sort((a, b) => (prNumber(b) || 0) - (prNumber(a) || 0))
     .map(prSegment => ({

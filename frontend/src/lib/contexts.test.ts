@@ -91,6 +91,19 @@ describe('prBoardContexts', () => {
     expect(prs('tool')).toEqual(['PR #20', 'PR #12'])
     expect(prs('tools')).not.toContain('PR #20')
   })
+  it('lists a PR with unlisted-product and shared projects only under every product', () => {
+    const g = [{ packages: [{ project: 'PR:pr-40:ghost:staging:x' }, { project: 'PR:pr-40:common:deps' }] } as unknown as PRGroup]
+    for (const id of ids) expect(prBoardContexts(g, id, ids).map(c => c.label)).toEqual(['PR #40'])
+  })
+  it('lists a PR with a product project and an unlisted one only under that product', () => {
+    const g = [{ packages: [{ project: 'PR:pr-41:ghost:staging:x' }, { project: 'PR:pr-41:tools:staging:y' }, { project: 'PR:pr-41:common' }] } as unknown as PRGroup]
+    expect(prBoardContexts(g, 'tools', ids)).toHaveLength(1)
+    expect(prBoardContexts(g, 'ppg', ids)).toHaveLength(0)
+  })
+  it('does not list a PR made only of unlisted-product projects', () => {
+    const g = [group('PR:pr-42:ghost:staging:x')]
+    for (const id of ids) expect(prBoardContexts(g, id, ids)).toEqual([])
+  })
   it('keeps the whole-PR context shape', () => {
     expect(prBoardContexts([group('PR:pr-9:ppg:staging:17')], 'ppg', ids)).toEqual([
       { label: 'PR #9', apiBase: '/api/pr/pr-9', prefix: 'PR:pr-9' },

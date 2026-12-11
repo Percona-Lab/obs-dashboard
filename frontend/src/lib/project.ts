@@ -31,9 +31,14 @@ export function prProjectProduct(project: string, productIds: string[]): string 
   return owner !== undefined && productIds.includes(owner) ? owner : undefined
 }
 
-// Is the project shown under this product? Only a PR project of another
-// product is hidden; a PR's shared projects show under every product.
-export function projectInProduct(project: string, productId: string, productIds: string[]): boolean {
-  const owner = prProjectProduct(project, productIds)
-  return owner === undefined || owner === productId
+// Is the project shown under this product? A PR project shows only when the
+// segment after PR:<pr> is this product or the shared "common" (PR:<pr>:common
+// subtree); a project of another or unlisted product is hidden everywhere.
+// Non-PR projects and the bare PR root are never filtered here.
+export function projectInProduct(project: string, productId: string): boolean {
+  const parts = project.split(':')
+  const prIdx = parts.findIndex(p => p.toLowerCase() === 'pr')
+  if (prIdx < 0) return true
+  const owner = parts[prIdx + 2]
+  return owner === undefined || owner === productId || owner === 'common'
 }

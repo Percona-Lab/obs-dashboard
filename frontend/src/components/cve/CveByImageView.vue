@@ -8,14 +8,13 @@ import { isPRProject, projectInProduct } from '../../lib/project'
 import CveExposureTable from '../CveExposureTable.vue'
 
 const { projects: allProjects } = useOverviewData(ref<WindowKey>('24h'))
-const { products, selected } = useProducts()
+const { selected } = useProducts()
 
 // The snapshot is cross-product; this view shows the selected product only.
 const projects = computed(() => {
-  const ids = products.value.map(p => p.id)
   return allProjects.value.filter(p =>
     isPRProject(p.project)
-      ? projectInProduct(p.project, selected.value.id, ids)
+      ? projectInProduct(p.project, selected.value.id)
       : p.project.split(':')[0] === selected.value.id)
 })
 
