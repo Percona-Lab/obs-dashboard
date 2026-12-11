@@ -15,7 +15,8 @@ import type { Context } from './types/api'
 import type { WindowKey } from './types/overview'
 import type { CveView } from './types/cveReport'
 import { useCveReport } from './composables/useCveReport'
-import { stagingContext, boardContexts, artifactsContexts as productArtifactsContexts, prArtifactsContexts } from './lib/contexts'
+import { stagingContext, boardContexts, prBoardContexts, artifactsContexts as productArtifactsContexts, prArtifactsContexts } from './lib/contexts'
+import { projectInProduct } from './lib/project'
 import { useProducts } from './composables/useProducts'
 import { usePackages } from './composables/usePackages'
 import { useEvents } from './composables/useEvents'
@@ -151,8 +152,10 @@ const customFrom = ref<string | null>(null)
 const customTo = ref<string | null>(null)
 
 // Data fetching
+// A PR context holds the whole PR; another product's PR projects are hidden.
+const inSelectedProduct = (project: string) => projectInProduct(project, product.value.id, productIds.value)
 const apiBase = computed(() => selectedContext.value.apiBase)
-const { data: allPackages, rawData: rawPackages, availableVersions, refresh: refreshPackages, filterByTags } = usePackages(apiBase, version, selectedContext)
+const { data: allPackages, rawData: rawPackages, availableVersions, refresh: refreshPackages, filterByTags } = usePackages(apiBase, version, selectedContext, inSelectedProduct)
 const { data: events, refresh: refreshEvents, filterEvents } = useEvents(apiBase, version)
 const { data: prGroups, refresh: refreshPR } = usePRPackages()
 // PR contexts exist once the first PR groups fetch has settled.
@@ -166,38 +169,12 @@ watch(availableVersions, (vers) => {
   }
 })
 
-// Derive available contexts from PR groups data — one context per PR that has
-// projects of the selected product (PR:<pr>:<product>:…).
-const contexts = computed<Context[]>(() => {
-  const seen = new Set<string>()
-  const prContexts: Context[] = []
-
-  for (const group of prGroups.value) {
-    for (const pkg of group.packages) {
-      const parts = pkg.project.split(':')
-      const prIdx = parts.findIndex(p => p.toLowerCase() === 'pr')
-      if (prIdx < 0 || prIdx + 1 >= parts.length) continue
-      if (parts[prIdx + 2] !== product.value.id) continue
-      const prSegment = parts[prIdx + 1] // "pr-92"
-      if (seen.has(prSegment)) continue
-      seen.add(prSegment)
-      const prNum = prSegment.replace(/^pr-/i, '')
-      prContexts.push({
-        label: `PR #${prNum}`,
-        apiBase: `/api/pr/${prSegment}`,
-        prefix: `PR:${prSegment}`,
-      })
-    }
-  }
-
-  prContexts.sort((a, b) => {
-    const na = parseInt(a.prefix.split(':')[1]?.replace(/^pr-/i, '') ?? '0')
-    const nb = parseInt(b.prefix.split(':')[1]?.replace(/^pr-/i, '') ?? '0')
-    return nb - na
-  })
-
-  return [...boardContexts(product.value), ...prContexts]
-})
+// Board contexts: the product's devel/staging plus one context per PR that
+// concerns the selected product.
+const contexts = computed<Context[]>(() => [
+  ...boardContexts(product.value),
+  ...prBoardContexts(prGroups.value, product.value.id, productIds.value),
+])
 
 // Artifacts panel state (lifted for URL sync)
 const artifactsVersion = ref('')
@@ -237,7 +214,7 @@ useUrlState({
 })
 
 const filteredPackages = computed(() => filterByTags(activeTags.value, activeInstances.value))
-const filteredEvents = computed(() => filterEvents(activeTags.value, version.value, selectedContext.value, activeInstances.value))
+const filteredEvents = computed(() => filterEvents(activeTags.value, version.value, selectedContext.value, activeInstances.value).filter(e => inSelectedProduct(e.project)))
 const updatedAt = ref<string | null>(null)
 const refreshing = ref(false)
 

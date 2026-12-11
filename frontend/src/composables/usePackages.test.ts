@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import { ref } from 'vue'
 import { usePackages } from './usePackages'
+import { projectInProduct } from '../lib/project'
 import { stagingContext } from '../lib/contexts'
 import type { Context, Package } from '../types/api'
 
@@ -66,5 +67,17 @@ describe('usePackages catch-all (board PR) contexts', () => {
     expect(data.value.map(p => p.project).sort()).toEqual([
       'PR:pr-127:common:deps', 'PR:pr-127:ppg:devel:18', 'PR:pr-127:ppg:staging:17',
     ])
+  })
+})
+
+describe('usePackages project filter', () => {
+  it('hides projects the filter rejects from the data and the version keys', () => {
+    const ctx: Context = { label: 'PR #5', apiBase: '/api/pr/pr-5', prefix: 'PR:pr-5' }
+    const ids = ['ppg', 'tool', 'tools']
+    const { data, rawData, availableVersions } = usePackages(ctx.apiBase, ref(''), ref(ctx), p => projectInProduct(p, 'tool', ids))
+    rawData.value = [pkg('PR:pr-5:tool:staging:x'), pkg('PR:pr-5:tools:staging:y'), pkg('PR:pr-5:ppg:staging:17'), pkg('PR:pr-5:common:deps')]
+    expect(data.value.map(p => p.project).sort()).toEqual(['PR:pr-5:common:deps', 'PR:pr-5:tool:staging:x'])
+    expect(availableVersions.value).not.toContain('tools')
+    expect(availableVersions.value).not.toContain('ppg')
   })
 })

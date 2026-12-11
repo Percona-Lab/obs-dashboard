@@ -1,4 +1,5 @@
 import type { Context, PRGroup, Product } from '../types/api'
+import { prProjectProduct } from './project'
 
 // Subprojects absorbed into the plain version entry; every other subproject
 // (extras, tde, …) surfaces as a <version>:<sub> entry in the version selector.
@@ -33,6 +34,34 @@ export function artifactsContexts(p: Product): Context[] {
     ...boardContexts(p),
     { label: 'Releases', apiBase: `/api/releases/${p.id}`, prefix: `${p.id}:releases` },
   ]
+}
+
+// prBoardContexts: one board context per PR, newest first. A PR is listed
+// under the products it has projects of; a PR with no project of any product
+// (only shared trees such as PR:<pr>:common) is listed under every product.
+export function prBoardContexts(groups: PRGroup[], productId: string, productIds: string[]): Context[] {
+  const owners = new Map<string, Set<string>>() // PR segment → products it touches
+  for (const group of groups) {
+    for (const pkg of group.packages) {
+      const parts = pkg.project.split(':')
+      const prIdx = parts.findIndex(p => p.toLowerCase() === 'pr')
+      if (prIdx < 0 || prIdx + 1 >= parts.length) continue
+      const prSegment = parts[prIdx + 1] // "pr-92"
+      if (!owners.has(prSegment)) owners.set(prSegment, new Set())
+      const owner = prProjectProduct(pkg.project, productIds)
+      if (owner !== undefined) owners.get(prSegment)!.add(owner)
+    }
+  }
+  const prNumber = (segment: string) => parseInt(segment.replace(/^pr-/i, ''))
+  return [...owners]
+    .filter(([, products]) => products.size === 0 || products.has(productId))
+    .map(([prSegment]) => prSegment)
+    .sort((a, b) => (prNumber(b) || 0) - (prNumber(a) || 0))
+    .map(prSegment => ({
+      label: `PR #${prSegment.replace(/^pr-/i, '')}`,
+      apiBase: `/api/pr/${prSegment}`,
+      prefix: `PR:${prSegment}`,
+    }))
 }
 
 const PR_TIERS = ['staging', 'devel'] as const

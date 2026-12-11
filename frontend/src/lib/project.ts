@@ -20,3 +20,20 @@ export function projectInContext(project: string, prefix: string): boolean {
   if (parts[1] === 'releases') return false
   return inTree(project, `${parts[0]}:common`) || inTree(project, 'common')
 }
+
+// Product a PR project belongs to: the segment after PR:<pr>, when it is a
+// product id. PR:<pr>:common and other shared trees belong to no product.
+export function prProjectProduct(project: string, productIds: string[]): string | undefined {
+  const parts = project.split(':')
+  const prIdx = parts.findIndex(p => p.toLowerCase() === 'pr')
+  if (prIdx < 0) return undefined
+  const owner = parts[prIdx + 2]
+  return owner !== undefined && productIds.includes(owner) ? owner : undefined
+}
+
+// Is the project shown under this product? Only a PR project of another
+// product is hidden; a PR's shared projects show under every product.
+export function projectInProduct(project: string, productId: string, productIds: string[]): boolean {
+  const owner = prProjectProduct(project, productIds)
+  return owner === undefined || owner === productId
+}

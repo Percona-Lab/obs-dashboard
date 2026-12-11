@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { boardContexts, artifactsContexts, prArtifactsContexts } from './contexts'
+import { boardContexts, artifactsContexts, prArtifactsContexts, prBoardContexts } from './contexts'
 import type { Context } from '../types/api'
 import type { PRGroup, Product } from '../types/api'
 
@@ -66,5 +66,34 @@ describe('prArtifactsContexts', () => {
       group('PR:pr-5:ppg:devel:17'), group('PR:pr-5:ppg:staging:17'), group('PR:pr-12:ppg:staging:18:extras'),
     ], 'ppg')
     expect(out.map(c => c.label)).toEqual(['PR #12 · Staging', 'PR #5 · Staging', 'PR #5 · Devel'])
+  })
+})
+
+describe('prBoardContexts', () => {
+  const ids = ['ppg', 'tool', 'tools']
+  const groups = [
+    group('PR:pr-7:tools:staging:percona-release'),
+    group('PR:pr-9:ppg:staging:17'),
+    group('PR:pr-12:common:deps'),
+    group('PR:pr-20:tool:staging:x'),
+    { packages: [{ project: 'PR:pr-30:ppg:staging:17' }, { project: 'PR:pr-30:tools:staging:y' }, { project: 'PR:pr-30:common' }] } as unknown as PRGroup,
+  ]
+  const prs = (productId: string) => prBoardContexts(groups, productId, ids).map(c => c.label)
+
+  it('lists a PR under the products it has projects of, newest first', () => {
+    expect(prs('ppg')).toEqual(['PR #30', 'PR #12', 'PR #9'])
+    expect(prs('tools')).toEqual(['PR #30', 'PR #12', 'PR #7'])
+  })
+  it('lists a PR with only shared projects under every product', () => {
+    for (const id of ids) expect(prs(id)).toContain('PR #12')
+  })
+  it('compares the product as a whole segment', () => {
+    expect(prs('tool')).toEqual(['PR #20', 'PR #12'])
+    expect(prs('tools')).not.toContain('PR #20')
+  })
+  it('keeps the whole-PR context shape', () => {
+    expect(prBoardContexts([group('PR:pr-9:ppg:staging:17')], 'ppg', ids)).toEqual([
+      { label: 'PR #9', apiBase: '/api/pr/pr-9', prefix: 'PR:pr-9' },
+    ])
   })
 })
