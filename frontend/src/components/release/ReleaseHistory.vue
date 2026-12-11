@@ -45,7 +45,7 @@ const segs = (n: PreviewNode) => segments(n).map((s, id) => ({ ...s, id }))
       <button data-testid="history-retry" type="button" class="cursor-pointer rounded-[8px] border border-border-strong bg-bg-card px-3 py-[4px] text-[12px] font-semibold text-text-secondary" :disabled="loading" @click="loadNext">Retry</button>
     </div>
     <ReleaseLoading v-else-if="!rows.length && loading">Loading history…</ReleaseLoading>
-    <div v-else-if="!rows.length" class="text-[13px] text-text-muted">No finished releases yet.</div>
+    <div v-else-if="!rows.length && !more" class="text-[13px] text-text-muted">No finished releases yet.</div>
     <div
       v-for="r in rows"
       :key="r.tag"

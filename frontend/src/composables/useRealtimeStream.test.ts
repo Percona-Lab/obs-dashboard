@@ -43,3 +43,23 @@ describe('useRealtimeStream products_changed', () => {
     w.unmount()
   })
 })
+
+describe('useRealtimeStream reconnect', () => {
+  it('reloads the product list when the stream reconnects after an error', async () => {
+    respond([ppg, tools])
+    const { products } = useProducts()
+    const w = mount(defineComponent({
+      setup() {
+        useRealtimeStream(ref([]), ref([]), ref([]), ref(''), () => {}, () => {})
+        return () => h('div')
+      },
+    }))
+    FakeES.last!.onerror!()
+    respond([ppg, tools])
+    FakeES.last!.onopen!()
+    await flushPromises()
+    expect(fetch).toHaveBeenCalledWith('/api/products', { signal: expect.any(AbortSignal) })
+    expect(products.value.map(p => p.id)).toEqual(['ppg', 'tools'])
+    w.unmount()
+  })
+})

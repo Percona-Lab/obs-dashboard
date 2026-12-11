@@ -33,6 +33,14 @@ describe('ReleaseHistory', () => {
     expect(rows[1].text()).toContain('bob@x.io')
   })
 
+  it('does not claim there are no releases while more pages exist', async () => {
+    vi.stubGlobal('fetch', vi.fn(() => Promise.resolve(json({ rows: [], more: true }))))
+    const w = mount(ReleaseHistory)
+    await flushPromises()
+    expect(w.text()).not.toContain('No finished releases yet.')
+    expect(w.find('[data-testid="history-more"]').exists()).toBe(true)
+  })
+
   it('loads more pages and expands notes', async () => {
     const page1 = Array.from({ length: 20 }, (_, i) => hr(i))
     const f = vi.fn((url: string) => Promise.resolve(json(url.includes('page=1&') ? { rows: page1, more: true } : { rows: [hr(99)], more: false })))

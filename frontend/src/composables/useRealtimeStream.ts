@@ -83,6 +83,8 @@ export function useRealtimeStream(
       if (wasError) {
         wasError = false
         refresh()
+        // A tab that missed products_changed while offline recovers here.
+        void useProducts().load()
       }
     }
 
