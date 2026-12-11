@@ -9,20 +9,23 @@ import (
 	"strings"
 	"time"
 
+	"github.com/percona/obs-dashboard/internal/obs"
 	"github.com/percona/obs-dashboard/internal/store"
 )
 
 // logicalProject maps a raw logical project to the Overview row it belongs
-// to: tier version roots (ppg:devel:<V>, ppg:staging:<V>) absorb their
-// :containers:* subprojects; any other direct subproject (extras, tde, …)
-// is its own row (absorbing its subtree) — matching the version selector's
-// <V>:<sub> granularity, and the releases tree (ppg:releases:<V>) splits the
-// same way. The common trees and each PR collapse to one row each. The legacy two-tier shape ppg:<V> maps onto the
-// staging row — staging is the renamed continuation of ppg:<V>, so
-// pre-migration duration/event rows still inside the stats windows merge
-// into the staging rows instead of rendering ghost sections. Unknown shapes
-// return "" (excluded).
-func logicalProject(project string) string {
+// to. For every product in the set, tier version roots
+// (<product>:devel|staging|releases:<V>) absorb their :containers:*
+// subprojects; any other direct subproject (extras, tde, …) is its own row
+// (absorbing its subtree), matching the version selector's <V>:<sub>
+// granularity. <product>:common[:…] collapses to <product>:common. The
+// common tree and each PR collapse to one row each. The legacy two-tier
+// shape ppg:<V> maps onto the staging row, but only for the product ppg:
+// staging is the renamed continuation of ppg:<V>, so pre-migration
+// duration/event rows still inside the stats windows merge into the staging
+// rows instead of rendering ghost sections. Unknown shapes and products
+// outside the set return "" (excluded).
+func logicalProject(project string, products obs.ProductSet) string {
 	rel := strings.Split(project, ":")
 	switch rel[0] {
 	case "PR":
@@ -32,24 +35,25 @@ func logicalProject(project string) string {
 		return ""
 	case "common":
 		return "common"
-	case "ppg":
-		if len(rel) < 2 {
+	}
+	if len(rel) < 2 || !products.Has(rel[0]) {
+		return ""
+	}
+	switch rel[1] {
+	case "common":
+		return rel[0] + ":common"
+	case "releases", "devel", "staging":
+		if len(rel) < 3 {
 			return ""
 		}
-		switch rel[1] {
-		case "common":
-			return "ppg:common"
-		case "releases", "devel", "staging":
-			if len(rel) < 3 {
-				return ""
-			}
-			return tierRow(rel[1], rel[2], rel[3:])
-		default:
-			// Legacy two-tier shape: ppg:<V>[:<sub>…] → the staging row.
-			return tierRow("staging", rel[1], rel[2:])
+		return tierRow(rel[0], rel[1], rel[2], rel[3:])
+	default:
+		if rel[0] != "ppg" {
+			return ""
 		}
+		// Legacy two-tier shape: ppg:<V>[:<sub>…] → the staging row.
+		return tierRow("ppg", "staging", rel[1], rel[2:])
 	}
-	return ""
 }
 
 // meanHours returns the arithmetic mean of hours, or 0 for none.
@@ -67,8 +71,8 @@ func meanHours(hours []float64) float64 {
 // tierRow builds the Overview row name for a tier version root and its
 // subproject tail: containers are absorbed into the version row; any other
 // direct subproject gets its own row.
-func tierRow(tier, version string, sub []string) string {
-	row := "ppg:" + tier + ":" + version
+func tierRow(product, tier, version string, sub []string) string {
+	row := product + ":" + tier + ":" + version
 	if len(sub) > 0 && sub[0] != "containers" {
 		row += ":" + sub[0]
 	}
@@ -145,7 +149,7 @@ var overviewWindows = map[string]time.Duration{
 // non-nil CveSince among vulnerable archs, avg_fix_hours as the mean of the
 // image's closed episodes, and fix_time as the mean over every closed episode
 // of released and staging images (PR and devel excluded).
-func buildOverviewSnapshot(window string, now time.Time,
+func buildOverviewSnapshot(window string, now time.Time, products obs.ProductSet,
 	cur, prev []store.BuildCompletion, scans []store.OverviewCveScan, periods []store.OverviewCvePeriod,
 ) OverviewSnapshot {
 	type projAgg struct {
@@ -165,7 +169,7 @@ func buildOverviewSnapshot(window string, now time.Time,
 
 	repoCount := map[string]int{}
 	for _, e := range cur {
-		logical := logicalProject(e.Project)
+		logical := logicalProject(e.Project, products)
 		if logical == "" {
 			continue
 		}
@@ -177,7 +181,7 @@ func buildOverviewSnapshot(window string, now time.Time,
 
 	prevTotal := 0
 	for _, e := range prev {
-		if logicalProject(e.Project) != "" {
+		if logicalProject(e.Project, products) != "" {
 			prevTotal++
 		}
 	}
@@ -187,7 +191,7 @@ func buildOverviewSnapshot(window string, now time.Time,
 	imgAt := map[imgKey]*OverviewImage{}
 	imgLogical := map[imgKey]string{}
 	for _, s := range scans {
-		logical := logicalProject(s.Project)
+		logical := logicalProject(s.Project, products)
 		if logical == "" {
 			continue
 		}
@@ -220,11 +224,14 @@ func buildOverviewSnapshot(window string, now time.Time,
 		hours := p.CleanSince.Sub(p.CveSince).Hours()
 		k := imgKey{p.Project, p.Package, p.Repo}
 		fixHours[k] = append(fixHours[k], hours)
-		switch logical := logicalProject(p.Project); {
-		case strings.HasPrefix(logical, "ppg:releases:"):
-			released = append(released, hours)
-		case strings.HasPrefix(logical, "ppg:staging:"):
-			staging = append(staging, hours)
+		// Row names are <product>:<tier>:<V>[…]; the tier is the second segment.
+		if parts := strings.Split(logicalProject(p.Project, products), ":"); len(parts) >= 3 {
+			switch parts[1] {
+			case "releases":
+				released = append(released, hours)
+			case "staging":
+				staging = append(staging, hours)
+			}
 		}
 	}
 	for k, hours := range fixHours {
@@ -323,7 +330,7 @@ func mergeInstanceCounts(counts []store.InstanceTargetCounts, defaultSlug string
 }
 
 // overviewHandler serves GET /api/overview?window=24h|48h|7d.
-func overviewHandler(db *sql.DB, defaultSlug string, cache *ttlCache[OverviewSnapshot]) http.HandlerFunc {
+func overviewHandler(db *sql.DB, products obs.ProductSet, defaultSlug string, cache *ttlCache[OverviewSnapshot]) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		window := r.URL.Query().Get("window")
 		if window == "" {
@@ -352,7 +359,7 @@ func overviewHandler(db *sql.DB, defaultSlug string, cache *ttlCache[OverviewSna
 			if err != nil {
 				return OverviewSnapshot{}, err
 			}
-			snap := buildOverviewSnapshot(window, now, cur, prev, scans, periods)
+			snap := buildOverviewSnapshot(window, now, products, cur, prev, scans, periods)
 			counts, err := store.QueryTargetCountsByInstance(db)
 			if err != nil {
 				return OverviewSnapshot{}, err

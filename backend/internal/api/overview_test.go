@@ -46,9 +46,39 @@ func TestLogicalProject(t *testing.T) {
 		{"ppg", ""},
 	}
 	for _, c := range cases {
-		if got := logicalProject(c.project); got != c.want {
+		if got := logicalProject(c.project, newFakeRegistry()); got != c.want {
 			t.Errorf("logicalProject(%q) = %q, want %q", c.project, got, c.want)
 		}
+	}
+}
+
+func TestLogicalProjectProducts(t *testing.T) {
+	products := newFakeRegistry()
+	cases := []struct{ project, want string }{
+		{"tools:staging:percona-release:containers:x", "tools:staging:percona-release"},
+		{"tools:staging:percona-release:extras:containers:x", "tools:staging:percona-release:extras"},
+		{"tools:releases:percona-release", "tools:releases:percona-release"},
+		{"tools:devel:percona-release", "tools:devel:percona-release"},
+		{"tools:common:deps", "tools:common"},
+		{"tools:foo", ""},
+		{"tools:17", ""},
+		{"tools:staging", ""},
+		// whole-segment match: "tool" is not "tools"
+		{"tool:staging:1", ""},
+		{"foo:staging:1", ""},
+		// legacy two-tier shape only for ppg
+		{"ppg:17:containers", "ppg:staging:17"},
+		{"ppg:staging:17", "ppg:staging:17"},
+	}
+	for _, c := range cases {
+		if got := logicalProject(c.project, products); got != c.want {
+			t.Errorf("logicalProject(%q) = %q, want %q", c.project, got, c.want)
+		}
+	}
+
+	noPPG := &fakeRegistry{list: []model.Product{{ID: "tools", Label: "Tools", UnitLabel: "Tool"}}}
+	if got := logicalProject("ppg:17:containers", noPPG); got != "" {
+		t.Errorf("legacy shape without ppg in the set = %q, want \"\"", got)
 	}
 }
 
@@ -74,7 +104,7 @@ func TestOverviewSnapshotBuilder(t *testing.T) {
 		{Project: "ppg:17:containers:ubi9", Package: "img-x", CveSince: day(60), CleanSince: day(49)}, // 11d
 	}
 
-	s := buildOverviewSnapshot("24h", now, cur, prev, scans, periods)
+	s := buildOverviewSnapshot("24h", now, testProducts(), cur, prev, scans, periods)
 
 	if s.PreviousWindowRebuildTotal != 1 {
 		t.Fatalf("prev total = %d", s.PreviousWindowRebuildTotal)
@@ -188,7 +218,7 @@ func TestOverviewHandlerWindowValidation(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	h := overviewHandler(db, "opensuse", newTTLCache[OverviewSnapshot](time.Minute))
+	h := overviewHandler(db, testProducts(), "opensuse", newTTLCache[OverviewSnapshot](time.Minute))
 
 	for _, tc := range []struct {
 		q    string
@@ -225,7 +255,7 @@ func TestOverviewHandlerByInstance(t *testing.T) {
 		}
 	}
 
-	h := overviewHandler(db, "opensuse", newTTLCache[OverviewSnapshot](time.Minute))
+	h := overviewHandler(db, testProducts(), "opensuse", newTTLCache[OverviewSnapshot](time.Minute))
 	w := httptest.NewRecorder()
 	h(w, httptest.NewRequest(http.MethodGet, "/api/overview", nil))
 	if w.Code != http.StatusOK {
@@ -255,7 +285,7 @@ func TestOverviewHandlerCaches(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	h := overviewHandler(db, "opensuse", newTTLCache[OverviewSnapshot](time.Minute))
+	h := overviewHandler(db, testProducts(), "opensuse", newTTLCache[OverviewSnapshot](time.Minute))
 
 	w := httptest.NewRecorder()
 	h(w, httptest.NewRequest(http.MethodGet, "/api/overview", nil))
@@ -289,7 +319,7 @@ func TestOverviewTopTieBreakDeterministic(t *testing.T) {
 	}
 
 	for i := 0; i < 20; i++ {
-		s := buildOverviewSnapshot("24h", now, cur, nil, nil, nil)
+		s := buildOverviewSnapshot("24h", now, testProducts(), cur, nil, nil, nil)
 		if s.TopRepo == nil || s.TopRepo.Name != "Debian_12" || s.TopRepo.Count != 1 {
 			t.Fatalf("top_repo tie-break = %+v, want Debian_12/1", s.TopRepo)
 		}
@@ -302,7 +332,7 @@ func TestOverviewTopTieBreakDeterministic(t *testing.T) {
 
 func TestOverviewEmptySnapshotProjectsNotNull(t *testing.T) {
 	now := time.Date(2026, 7, 7, 12, 0, 0, 0, time.UTC)
-	s := buildOverviewSnapshot("24h", now, nil, nil, nil, nil)
+	s := buildOverviewSnapshot("24h", now, testProducts(), nil, nil, nil, nil)
 	if s.Projects == nil {
 		t.Fatal("Projects is nil; must be an empty slice")
 	}
@@ -322,7 +352,7 @@ func TestOverviewSnapshotSplitsByRepo(t *testing.T) {
 		{Project: "ppg:staging:17:containers", Package: "pdp", Repo: "ubi8", Arch: "x86_64", Critical: 0, High: 1, CveSince: nil},
 		{Project: "ppg:staging:17:containers", Package: "pdp", Repo: "ubi9", Arch: "x86_64", Critical: 3, High: 2, CveSince: ptrTime(day(5))},
 	}
-	s := buildOverviewSnapshot("24h", now, nil, nil, scans, nil)
+	s := buildOverviewSnapshot("24h", now, testProducts(), nil, nil, scans, nil)
 
 	var imgs []OverviewImage
 	for _, pr := range s.Projects {
@@ -364,7 +394,7 @@ func TestOverviewFixTimeSplitsReleasedAndStagingAndSkipsPRs(t *testing.T) {
 		{Project: "ppg:devel:17:containers", Package: "img-d", Repo: "ubi9", CveSince: at(9), CleanSince: at(3)},
 	}
 
-	s := buildOverviewSnapshot("24h", now, nil, nil, scans, periods)
+	s := buildOverviewSnapshot("24h", now, testProducts(), nil, nil, scans, periods)
 
 	if s.FixTime.Released.Episodes != 2 || s.FixTime.Released.AvgHours != 36 {
 		t.Errorf("released = %+v, want 2 episodes averaging 36h", s.FixTime.Released)
@@ -378,8 +408,30 @@ func TestOverviewFixTimeSplitsReleasedAndStagingAndSkipsPRs(t *testing.T) {
 	}
 }
 
+func TestOverviewFixTimeAllProducts(t *testing.T) {
+	now := time.Date(2026, 10, 2, 12, 0, 0, 0, time.UTC)
+	at := func(h int) time.Time { return now.Add(-time.Duration(h) * time.Hour) }
+	scans := []store.OverviewCveScan{
+		{Project: "tools:releases:x", Package: "img-t", Repo: "ubi9", Arch: "x86_64"},
+		{Project: "ppg:staging:18", Package: "img-p", Repo: "ubi9", Arch: "x86_64"},
+	}
+	periods := []store.OverviewCvePeriod{
+		{Project: "tools:releases:x", Package: "img-t", Repo: "ubi9", CveSince: at(30), CleanSince: at(6)}, // 24h, released
+		{Project: "ppg:staging:18", Package: "img-p", Repo: "ubi9", CveSince: at(10), CleanSince: at(4)},   // 6h, staging
+	}
+
+	s := buildOverviewSnapshot("24h", now, testProducts(), nil, nil, scans, periods)
+
+	if s.FixTime.Released.Episodes != 1 || s.FixTime.Released.AvgHours != 24 {
+		t.Errorf("released = %+v, want 1 episode of 24h (tools:releases counted)", s.FixTime.Released)
+	}
+	if s.FixTime.Staging.Episodes != 1 || s.FixTime.Staging.AvgHours != 6 {
+		t.Errorf("staging = %+v, want 1 episode of 6h (ppg:staging counted)", s.FixTime.Staging)
+	}
+}
+
 func TestOverviewFixTimeEmpty(t *testing.T) {
-	s := buildOverviewSnapshot("24h", time.Now(), nil, nil, nil, nil)
+	s := buildOverviewSnapshot("24h", time.Now(), testProducts(), nil, nil, nil, nil)
 	if s.FixTime.Released.Episodes != 0 || s.FixTime.Staging.Episodes != 0 {
 		t.Errorf("fix_time = %+v, want zero episodes", s.FixTime)
 	}

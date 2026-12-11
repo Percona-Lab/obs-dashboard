@@ -100,7 +100,7 @@ func NewRouter(db *sql.DB, h *hub.Hub, fleet *obs.Fleet, products ProductRegistr
 
 	r.Get("/api/metrics", metricsHandler(fleet, ws, h, db, gate))
 
-	r.Get("/api/overview", overviewHandler(db, fleet.Default().Slug, overview))
+	r.Get("/api/overview", overviewHandler(db, products, fleet.Default().Slug, overview))
 	r.Get("/api/cve/scans", cveScansHandler(db))
 	r.Get("/api/cve/findings", cveFindingsHandler(db))
 	r.Get("/api/cve/report", cveReportHandler(db, cveReport))
