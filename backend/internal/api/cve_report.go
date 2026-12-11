@@ -13,15 +13,20 @@ import (
 )
 
 // cveReportHandler serves GET /api/cve/report: the staging work list and the
-// released/staging comparison, aggregated by cvereport.
-func cveReportHandler(db *sql.DB, cache *ttlCache[cvereport.Report]) http.HandlerFunc {
+// released/staging comparison of one product (?product=, default product
+// when absent), aggregated by cvereport. The cache is keyed by product id.
+func cveReportHandler(db *sql.DB, cache *ttlCache[cvereport.Report], products ProductRegistry) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		rep, err := cache.Get(r.Context(), "report", func(ctx context.Context) (cvereport.Report, error) {
-			staging, err := store.QueryImageScans(db, "ppg:staging")
+		prod, ok := productQuery(w, r, products)
+		if !ok {
+			return
+		}
+		rep, err := cache.Get(r.Context(), prod, func(ctx context.Context) (cvereport.Report, error) {
+			staging, err := store.QueryImageScans(db, prod+":staging")
 			if err != nil {
 				return cvereport.Report{}, err
 			}
-			released, err := store.QueryImageScans(db, "ppg:releases")
+			released, err := store.QueryImageScans(db, prod+":releases")
 			if err != nil {
 				return cvereport.Report{}, err
 			}

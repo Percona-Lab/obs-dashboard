@@ -527,20 +527,34 @@ func telemetrySetHandler(enabled *atomic.Bool) http.HandlerFunc {
 }
 
 // cveScansHandler returns a handler for GET /api/cve/scans.
-// Query params (both required, non-empty): project, package.
+// Query params: package (required) and project (exact). Without project,
+// ?product=P lists the package across P's staging and releases trees.
 // Returns all per-arch CVE scan rows for one image, including parsed findings —
 // the same shape as the cve_scans field attached to packages elsewhere.
 // Unknown (project, package) pairs return an empty array, not 404.
-func cveScansHandler(db *sql.DB) http.HandlerFunc {
+func cveScansHandler(db *sql.DB, products ProductRegistry) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		project := r.URL.Query().Get("project")
 		pkg := r.URL.Query().Get("package")
-		if project == "" || pkg == "" {
+		product := r.URL.Query().Get("product")
+		if pkg == "" || (project == "" && product == "") {
 			http.Error(w, "project and package are required", http.StatusBadRequest)
 			return
 		}
 
-		scans, err := store.QueryCveScans(db, project, pkg)
+		if product != "" {
+			var ok bool
+			if product, ok = productQuery(w, r, products); !ok {
+				return
+			}
+		}
+		var scans []model.CveScan
+		var err error
+		if project != "" {
+			scans, err = store.QueryCveScans(db, project, pkg)
+		} else {
+			scans, err = productCveScans(db, product, pkg)
+		}
 		if err != nil {
 			http.Error(w, "internal server error", http.StatusInternalServerError)
 			return
@@ -560,10 +574,29 @@ func cveScansHandler(db *sql.DB) http.HandlerFunc {
 // It lists every per-arch image scan that currently has HIGH or CRITICAL
 // findings, across all images, each with its project, package and findings.
 // The optional ?project= param is a project prefix: "ppg:staging" keeps that
-// project and its subprojects. No match returns an empty array.
-func cveFindingsHandler(db *sql.DB) http.HandlerFunc {
+// project and its subprojects. Without it, ?product=P limits the list to P's
+// staging and releases trees. No match returns an empty array.
+func cveFindingsHandler(db *sql.DB, products ProductRegistry) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		scans, err := store.QueryVulnerableScans(db, r.URL.Query().Get("project"))
+		project := r.URL.Query().Get("project")
+		var scans []model.ImageCveScan
+		var err error
+		if project == "" && r.URL.Query().Get("product") != "" {
+			prod, ok := productQuery(w, r, products)
+			if !ok {
+				return
+			}
+			scans, err = productScans(prod, func(prefix string) ([]model.ImageCveScan, error) {
+				return store.QueryVulnerableScans(db, prefix)
+			})
+		} else {
+			if _, ok := r.URL.Query()["product"]; ok {
+				if _, ok := productQuery(w, r, products); !ok {
+					return
+				}
+			}
+			scans, err = store.QueryVulnerableScans(db, project)
+		}
 		if err != nil {
 			slog.Error("api: cve findings", "err", err)
 			http.Error(w, "internal server error", http.StatusInternalServerError)
@@ -592,4 +625,34 @@ func cveRescanHandler(rescan CveRescanner) http.HandlerFunc {
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(map[string]int{"queued": n})
 	}
+}
+
+// productScans joins a prefix query over a product's staging and releases trees.
+func productScans(product string, query func(prefix string) ([]model.ImageCveScan, error)) ([]model.ImageCveScan, error) {
+	var out []model.ImageCveScan
+	for _, tier := range []string{"staging", "releases"} {
+		scans, err := query(product + ":" + tier)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, scans...)
+	}
+	return out, nil
+}
+
+// productCveScans lists one package's scans across a product's staging and releases trees.
+func productCveScans(db *sql.DB, product, pkg string) ([]model.CveScan, error) {
+	all, err := productScans(product, func(prefix string) ([]model.ImageCveScan, error) {
+		return store.QueryImageScans(db, prefix)
+	})
+	if err != nil {
+		return nil, err
+	}
+	var out []model.CveScan
+	for _, s := range all {
+		if s.Package == pkg {
+			out = append(out, s.CveScan)
+		}
+	}
+	return out, nil
 }

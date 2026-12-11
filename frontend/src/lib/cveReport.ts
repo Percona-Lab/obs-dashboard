@@ -33,19 +33,27 @@ export function sortRows(rows: CveRow[], isNew: (k: string) => boolean): CveRow[
   return flagged.sort((a, b) => Number(b.fresh) - Number(a.fresh)).map(f => f.row)
 }
 
-// Major: the project segment right after "<product>:staging:" or "<product>:releases:".
-function pgMajor(project: string): number | null {
-  const m = /^[^:]+:(?:staging|releases):(\d+)(?::|$)/.exec(project)
-  return m ? Number(m[1]) : null
+// Unit: the project segment right after "<product>:staging:" or "<product>:releases:".
+export function unitOf(project: string): string | null {
+  const m = /^[^:]+:(?:staging|releases):([^:]+)/.exec(project)
+  return m ? m[1] : null
 }
 
-// "6 images · PG 17, 18 · ubi8, ubi9"
-export function imagesSummary(images: CveImageRef[]): string {
+// Digit-only units first, numerically ascending; the rest alphabetical.
+function compareUnits(a: string, b: string): number {
+  const na = /^\d+$/.test(a), nb = /^\d+$/.test(b)
+  if (na && nb) return Number(a) - Number(b)
+  if (na !== nb) return na ? -1 : 1
+  return a < b ? -1 : a > b ? 1 : 0
+}
+
+// "6 images · PostgreSQL 17, 18 · ubi8, ubi9"
+export function imagesSummary(images: CveImageRef[], unitLabel: string): string {
   const repos = [...new Set(images.map(i => i.repo))].sort()
-  const majors = [...new Set(images.map(i => pgMajor(i.project)).filter((m): m is number => m !== null))].sort((a, b) => a - b)
+  const units = [...new Set(images.map(i => unitOf(i.project)).filter((u): u is string => u !== null))].sort(compareUnits)
   const n = images.length
   const parts = [`${n} ${n === 1 ? 'image' : 'images'}`]
-  if (majors.length) parts.push(`PG ${majors.join(', ')}`)
+  if (units.length) parts.push(`${unitLabel} ${units.join(', ')}`)
   parts.push(repos.join(', '))
   return parts.join(' · ')
 }

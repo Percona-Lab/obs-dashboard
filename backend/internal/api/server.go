@@ -101,9 +101,9 @@ func NewRouter(db *sql.DB, h *hub.Hub, fleet *obs.Fleet, products ProductRegistr
 	r.Get("/api/metrics", metricsHandler(fleet, ws, h, db, gate))
 
 	r.Get("/api/overview", overviewHandler(db, products, fleet.Default().Slug, overview))
-	r.Get("/api/cve/scans", cveScansHandler(db))
-	r.Get("/api/cve/findings", cveFindingsHandler(db))
-	r.Get("/api/cve/report", cveReportHandler(db, cveReport))
+	r.Get("/api/cve/scans", cveScansHandler(db, products))
+	r.Get("/api/cve/findings", cveFindingsHandler(db, products))
+	r.Get("/api/cve/report", cveReportHandler(db, cveReport, products))
 	r.Get("/api/qa", qaDashboardHandler(qaSvc))
 
 	// State-changing actions: signed-in, allowlisted users only.

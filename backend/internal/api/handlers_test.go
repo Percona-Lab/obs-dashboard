@@ -506,7 +506,7 @@ func TestCveScansHandler(t *testing.T) {
 		t.Fatalf("UpsertCveScan: %v", err)
 	}
 
-	h := cveScansHandler(db)
+	h := cveScansHandler(db, testProducts())
 
 	t.Run("seeded rows returned with findings", func(t *testing.T) {
 		rec := httptest.NewRecorder()
@@ -580,7 +580,7 @@ func TestCveFindingsHandler(t *testing.T) {
 	}
 	t.Cleanup(func() { db.Close() })
 
-	h := cveFindingsHandler(db)
+	h := cveFindingsHandler(db, testProducts())
 	get := func(url string) []model.ImageCveScan {
 		t.Helper()
 		rec := httptest.NewRecorder()

@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { reactive } from 'vue'
 import type { ReleasedImage } from '../../types/cveReport'
+import { unitOf } from '../../lib/cveReport'
+import { useProducts } from '../../composables/useProducts'
 
 defineProps<{ released: ReleasedImage[] }>()
 const emit = defineEmits<{ 'open-staging-row': [key: string] }>()
@@ -19,9 +21,12 @@ function regionId(key: string): string {
   return `cve-released-${key.replace(/[^a-z0-9]/gi, '-')}`
 }
 
-// ppg:releases:18:containers -> 18
-function pgMajor(project: string): string {
-  return project.split(':')[2] ?? ''
+const { selected } = useProducts()
+
+// ppg:releases:18:containers -> "PostgreSQL 18"
+function unitTitle(project: string): string {
+  const unit = unitOf(project)
+  return unit === null ? '' : `${selected.value.unit_label} ${unit}`
 }
 
 // "ours|golang" -> "golang"
@@ -70,7 +75,7 @@ const COLS = 'sm:grid-cols-[minmax(0,2fr)_minmax(0,1.2fr)_70px_100px_minmax(0,1.
               :class="expanded[imageKey(img)] ? 'rotate-90' : ''"
             >▸</span>
             <span class="font-mono text-[13.5px] font-semibold truncate">{{ img.package }}</span>
-            <span class="text-[11px] text-text-muted whitespace-nowrap">{{ pgMajor(img.project) }} · {{ img.repo }}</span>
+            <span class="text-[11px] text-text-muted whitespace-nowrap">{{ unitTitle(img.project) }} · {{ img.repo }}</span>
           </span>
           <span class="font-mono text-[12.5px] text-text-secondary break-words">{{ img.version }}</span>
           <span class="sm:text-center font-mono text-[13px] font-semibold">{{ img.total }}<span class="sm:hidden text-[11px] text-text-muted font-normal"> CVEs</span></span>
