@@ -316,11 +316,11 @@ func reposHandler(db *sql.DB) http.HandlerFunc {
 	}
 }
 
-// releasesPackagesHandler returns a handler for GET /api/releases/ppg/{version}/packages.
+// releasesPackagesHandler returns a handler for GET /api/releases/{product}/{version}/packages.
 // Serves release packages from the DB instead of hitting OBS live.
 func releasesPackagesHandler(db *sql.DB) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		pkgs, err := store.QueryReleasePackages(db, "ppg:releases")
+		pkgs, err := store.QueryReleasePackages(db, chi.URLParam(r, "product")+":releases")
 		if err != nil {
 			http.Error(w, "internal server error", http.StatusInternalServerError)
 			return
@@ -337,12 +337,12 @@ func releasesPackagesHandler(db *sql.DB) http.HandlerFunc {
 	}
 }
 
-// releasesReposHandler returns a handler for GET /api/releases/ppg/{version}/repos.
+// releasesReposHandler returns a handler for GET /api/releases/{product}/{version}/repos.
 // Serves repos from the DB instead of hitting OBS live.
 func releasesReposHandler(db *sql.DB) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		version := chi.URLParam(r, "version")
-		prefix := "ppg:releases:" + version
+		prefix := chi.URLParam(r, "product") + ":releases:" + version
 		repos, err := store.QueryDistinctRepos(db, prefix)
 		if err != nil {
 			http.Error(w, "internal server error", http.StatusInternalServerError)

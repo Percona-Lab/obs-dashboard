@@ -192,6 +192,9 @@ func run() error {
 	ws.StartScheduler(ctx)
 
 	poller := obs.NewPoller(fleet, db, cfg.Poller.Interval, h, ws, gate, products)
+	// The API announces list changes to dashboards itself; a changed list
+	// also needs a fresh poll pass (cheap and bounded).
+	products.OnChange(poller.Trigger)
 
 	go poller.Run(ctx)
 	for _, inst := range fleet.Instances() {
@@ -249,7 +252,7 @@ func run() error {
 		slog.Info("qa: enabled", "jenkins", cfg.QA.JenkinsURL != "")
 	}
 
-	router := api.NewRouter(db, h, fleet, ws, telemetryEnabled, cfg.Telemetry.Interval, gate, authSvc, upg, scanner, rel, qaSvc, conn, logs)
+	router := api.NewRouter(db, h, fleet, products, ws, telemetryEnabled, cfg.Telemetry.Interval, gate, authSvc, upg, scanner, rel, qaSvc, conn, logs)
 
 	go fleet.RunHealthWatch(ctx, 15*time.Second, func(slug string, health obs.Health) {
 		h.Notify(hub.InstanceHealth(map[string]any{"slug": slug, "health": health}))

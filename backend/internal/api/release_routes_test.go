@@ -124,7 +124,7 @@ func routerFull(t *testing.T, rel ReleaseService, qaSvc QAService, ghc GitHubChe
 		t.Fatal(err)
 	}
 	obsClient := obs.SingleFleet(obs.NewClient(stubOBSServer(t).URL, "user", "pass"), "isv:percona")
-	return NewRouter(db, hub.New(), obsClient, fakeStatter{}, new(atomic.Bool), time.Duration(0), fakePollState{s: "active"}, auth.NewService(db, opts), nil, nil, rel, qaSvc, ghc, nil), sid
+	return NewRouter(db, hub.New(), obsClient, testProducts(), fakeStatter{}, new(atomic.Bool), time.Duration(0), fakePollState{s: "active"}, auth.NewService(db, opts), nil, nil, rel, qaSvc, ghc, nil), sid
 }
 
 func relCall(h http.Handler, method, path, body, origin, sid string) *httptest.ResponseRecorder {

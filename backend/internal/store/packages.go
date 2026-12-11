@@ -686,3 +686,32 @@ func GetFinishedPackagesByProject(db *sql.DB, project string) ([]*model.Package,
 	defer rows.Close()
 	return scanPackages(db, rows)
 }
+
+// QueryProductTiers reports, per product (first project segment), which of
+// the tiers devel, staging and releases have at least one stored package.
+func QueryProductTiers(db *sql.DB) (map[string]map[string]bool, error) {
+	rows, err := db.Query(`SELECT DISTINCT project FROM packages`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]map[string]bool{}
+	for rows.Next() {
+		var project string
+		if err := rows.Scan(&project); err != nil {
+			return nil, err
+		}
+		parts := strings.SplitN(project, ":", 3)
+		if len(parts) < 2 {
+			continue
+		}
+		switch parts[1] {
+		case "devel", "staging", "releases":
+			if out[parts[0]] == nil {
+				out[parts[0]] = map[string]bool{}
+			}
+			out[parts[0]][parts[1]] = true
+		}
+	}
+	return out, rows.Err()
+}
