@@ -10,8 +10,8 @@ describe('projectInProduct', () => {
   })
   it('keeps the shared PR projects under every product', () => {
     for (const id of ids) {
-      expect(projectInProduct('PR:pr-5:common', id, ids)).toBe(true)
-      expect(projectInProduct('PR:pr-5:common:deps', id, ids)).toBe(true)
+      expect(projectInProduct('PR:pr-5:common', id)).toBe(true)
+      expect(projectInProduct('PR:pr-5:common:deps', id)).toBe(true)
     }
   })
   it('drops the PR projects of another product', () => {
