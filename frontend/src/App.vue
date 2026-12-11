@@ -205,7 +205,7 @@ const artifactsContexts = computed<Context[]>(() => [
   PPG_DEVEL_CONTEXT,
   PPG_STAGING_CONTEXT,
   RELEASES_CONTEXT,
-  ...prArtifactsContexts(prGroups.value),
+  ...prArtifactsContexts(prGroups.value, 'ppg'), // TODO(task 6): selected product
 ])
 
 useUrlState({
