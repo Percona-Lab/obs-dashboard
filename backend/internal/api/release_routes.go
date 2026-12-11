@@ -107,28 +107,75 @@ func releaseStatusHandler(enabled bool) http.HandlerFunc {
 	}
 }
 
+// inProduct reports whether a unit name belongs to a product: it is the
+// product id or starts with "<product>:", compared as whole segments.
+func inProduct(unit, product string) bool {
+	return unit == product || strings.HasPrefix(unit, product+":")
+}
+
+// releaseInProduct keeps a release when one of its units belongs to the
+// product. A release that lists no units belongs to the default product.
+func releaseInProduct(rel release.Release, product string, isDefault bool) bool {
+	n := len(rel.Units) + len(rel.CutUnits)
+	for _, u := range rel.Units {
+		if inProduct(u.Unit, product) {
+			return true
+		}
+	}
+	for _, u := range rel.CutUnits {
+		if inProduct(u, product) {
+			return true
+		}
+	}
+	return n == 0 && isDefault
+}
+
 // mountRelease registers the release routes; the caller has applied RequireUser.
-func mountRelease(r chi.Router, svc ReleaseService, origin func(http.Handler) http.Handler) {
+func mountRelease(r chi.Router, svc ReleaseService, products ProductRegistry, origin func(http.Handler) http.Handler) {
 	r.Get("/api/release/units", func(w http.ResponseWriter, req *http.Request) {
+		product, ok := productQuery(w, req, products)
+		if !ok {
+			return
+		}
 		units, err := svc.Units(req.Context())
 		if err != nil {
 			relFail(w, req, err)
 			return
 		}
-		if units == nil {
-			units = []release.UnitRow{}
+		kept := []release.UnitRow{}
+		for _, u := range units {
+			if inProduct(u.Unit, product) {
+				kept = append(kept, u)
+			}
 		}
+		units = kept
 		relJSON(w, http.StatusOK, map[string]any{"units": units})
 	})
 	r.Get("/api/release/releases", func(w http.ResponseWriter, req *http.Request) {
+		product, ok := productQuery(w, req, products)
+		if !ok {
+			return
+		}
 		snap, err := svc.Snapshot(req.Context())
 		if err != nil {
 			relFail(w, req, err)
 			return
 		}
+		isDefault := product == products.Default().ID
+		kept := []release.Release{}
+		for _, rel := range snap.Releases {
+			if releaseInProduct(rel, product, isDefault) {
+				kept = append(kept, rel)
+			}
+		}
+		snap.Releases = kept
 		relJSON(w, http.StatusOK, snap)
 	})
 	r.Get("/api/release/history", func(w http.ResponseWriter, req *http.Request) {
+		product, ok := productQuery(w, req, products)
+		if !ok {
+			return
+		}
 		page := 1
 		if q := req.URL.Query().Get("page"); q != "" {
 			n, err := strconv.Atoi(q)
@@ -143,21 +190,34 @@ func mountRelease(r chi.Router, svc ReleaseService, origin func(http.Handler) ht
 			relFail(w, req, err)
 			return
 		}
-		if rows == nil {
-			rows = []release.HistoryRow{}
+		isDefault := product == products.Default().ID
+		kept := []release.HistoryRow{}
+		for _, row := range rows {
+			if inProduct(row.Unit, product) || (row.Unit == "" && isDefault) {
+				kept = append(kept, row)
+			}
 		}
+		rows = kept
 		relJSON(w, http.StatusOK, map[string]any{"rows": rows, "more": more})
 	})
 
 	r.Get("/api/release/freeze", func(w http.ResponseWriter, req *http.Request) {
+		product, ok := productQuery(w, req, products)
+		if !ok {
+			return
+		}
 		units, err := svc.FreezeStates(req.Context())
 		if err != nil {
 			relFail(w, req, err)
 			return
 		}
-		if units == nil {
-			units = []release.UnitFreeze{}
+		kept := []release.UnitFreeze{}
+		for _, u := range units {
+			if inProduct(u.Unit, product) {
+				kept = append(kept, u)
+			}
 		}
+		units = kept
 		relJSON(w, http.StatusOK, map[string]any{"units": units})
 	})
 	r.With(origin).Post("/api/release/freeze", func(w http.ResponseWriter, req *http.Request) {

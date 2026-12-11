@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import type { Package, Target } from '../types/api'
-import { displayVersion, TAG_LABEL } from '../composables/useEventDisplay'
+import { displayVersion, tagLabel } from '../composables/useEventDisplay'
 import { useRebuild } from '../composables/useRebuild'
 import { useAuth } from '../composables/useAuth'
 import { isTarballRepo } from '../lib/tarballs'
@@ -235,7 +235,7 @@ function targetAge(t: Target): string | null {
       <span
         v-for="tag in (pkg.tags ?? [])" :key="tag"
         class="text-[9.5px] font-bold uppercase tracking-[0.05em] py-[2px] px-[7px] rounded-[5px] bg-blocked-tint text-blocked"
-      >{{ TAG_LABEL[tag] ?? tag }}</span>
+      >{{ tagLabel(tag) }}</span>
       <span
         v-if="isTarball"
         class="text-[9.5px] font-bold uppercase tracking-[0.05em] py-[2px] px-[7px] rounded-[5px]"

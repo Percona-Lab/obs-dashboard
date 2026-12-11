@@ -1,6 +1,9 @@
 export type BuildState = 'succeeded' | 'failed' | 'unresolvable' | 'broken' | 'blocked' | 'scheduled' | 'building' | 'finished' | 'published'
 export type EventType = 'triggered' | 'started' | 'succeeded' | 'failed' | 'unresolvable' | 'broken' | 'blocked' | 'published' | 'created' | 'deleted' | 'build_started' | 'build_finished' | 'version_change' | 'updated' | 'cve_scan_started' | 'cve_scan_finished' | 'cve_scan_failed'
 
+export type Tier = 'devel' | 'staging' | 'releases'
+export interface Product { id: string; label: string; unit_label: string; tiers: Tier[] }
+
 export interface Context {
   label: string
   apiBase: string  // e.g. "/api/products/ppg/staging" or "/api/pr/pr-92"
@@ -9,6 +12,9 @@ export interface Context {
    *  (e.g. "containers"); all others become <ver>:<sub> version-extension
    *  entries. Undefined = catch-all (PR/Releases contexts). */
   allowedSubprojects?: string[]
+  /** Catch-all context whose version segment is a unit name rather than a
+   *  number (Releases): non-numeric units are kept as plain keys. */
+  anyUnit?: boolean
 }
 
 export interface Trigger {

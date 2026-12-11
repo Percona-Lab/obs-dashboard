@@ -3,6 +3,7 @@ import { computed, reactive } from 'vue'
 import type { CveRow } from '../../types/cveReport'
 import { KIND_LABEL, imagesSummary, sortRows } from '../../lib/cveReport'
 import { useCveSeen } from '../../composables/useCveSeen'
+import { useProducts } from '../../composables/useProducts'
 
 const props = defineProps<{
   rows: CveRow[]
@@ -12,6 +13,7 @@ const props = defineProps<{
 }>()
 
 const { isNew } = useCveSeen()
+const { selected } = useProducts()
 
 const sorted = computed(() => sortRows(props.rows, isNew))
 
@@ -86,7 +88,7 @@ const COLS = 'sm:grid-cols-[minmax(0,1.6fr)_minmax(0,2fr)_70px_90px_minmax(0,1.4
           class="justify-self-start sm:justify-self-center text-[12px] font-bold px-2 py-0.5 rounded-md"
           :class="sevClass(row.worst)"
         >{{ row.worst }}</span>
-        <span class="text-[12px] text-text-muted">{{ imagesSummary(row.images) }}</span>
+        <span class="text-[12px] text-text-muted">{{ imagesSummary(row.images, selected.unit_label) }}</span>
       </button>
 
       <div

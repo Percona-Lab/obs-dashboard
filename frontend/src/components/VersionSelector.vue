@@ -43,7 +43,7 @@ function chipClass(active: boolean): string {
 <template>
   <div class="flex items-center gap-2 sm:gap-4 flex-wrap">
     <div class="flex items-center gap-[6px]" data-row="version">
-      <span class="text-[11px] text-text-muted font-semibold uppercase [letter-spacing:0.06em] mr-[2px]">Version</span>
+      <span class="text-[11px] text-text-muted font-semibold uppercase [letter-spacing:0.06em] mr-[2px]">Project</span>
       <div class="flex gap-[3px] bg-bg-muted p-[3px] rounded-[9px] border border-border">
         <button
           v-for="v in versions"

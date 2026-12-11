@@ -45,7 +45,7 @@ type CveRescanner interface {
 
 // NewRouter creates the chi router with all API routes registered. authSvc
 // gates state-changing routes; reads stay public.
-func NewRouter(db *sql.DB, h *hub.Hub, fleet *obs.Fleet, ws Statter, telemetryEnabled *atomic.Bool, telemetryInterval time.Duration, gate PresenceGate, authSvc *auth.Service, upg *upgrade.Manager, rescan CveRescanner, rel ReleaseService, qaSvc QAService, ghc GitHubChecker, logs LogSource) http.Handler {
+func NewRouter(db *sql.DB, h *hub.Hub, fleet *obs.Fleet, products ProductRegistry, ws Statter, telemetryEnabled *atomic.Bool, telemetryInterval time.Duration, gate PresenceGate, authSvc *auth.Service, upg *upgrade.Manager, rescan CveRescanner, rel ReleaseService, qaSvc QAService, ghc GitHubChecker, logs LogSource) http.Handler {
 	r := chi.NewRouter()
 	r.Use(stripCallbackQuery)
 	r.Use(middleware.Logger)
@@ -65,13 +65,17 @@ func NewRouter(db *sql.DB, h *hub.Hub, fleet *obs.Fleet, ws Statter, telemetryEn
 	overview := newTTLCache[OverviewSnapshot](60 * time.Second)
 	cveReport := newTTLCache[cvereport.Report](30 * time.Second)
 
+	r.Get("/api/products", productsListHandler(db, products))
+
 	r.Route("/api/products/{product}/{tier}/{version}", func(r chi.Router) {
+		r.Use(requireProduct(products))
 		r.Get("/packages", packagesHandler(db))
 		r.Get("/events", eventsHandler(db))
 		r.Get("/repos", reposHandler(db))
 	})
 
-	r.Route("/api/releases/ppg/{version}", func(r chi.Router) {
+	r.Route("/api/releases/{product}/{version}", func(r chi.Router) {
+		r.Use(requireProduct(products))
 		r.Get("/packages", releasesPackagesHandler(db))
 		r.Get("/repos", releasesReposHandler(db))
 		r.Get("/artifacts", releaseArtifactsHandler(db, fleet, releaseArtifacts))
@@ -96,15 +100,16 @@ func NewRouter(db *sql.DB, h *hub.Hub, fleet *obs.Fleet, ws Statter, telemetryEn
 
 	r.Get("/api/metrics", metricsHandler(fleet, ws, h, db, gate))
 
-	r.Get("/api/overview", overviewHandler(db, fleet.Default().Slug, overview))
-	r.Get("/api/cve/scans", cveScansHandler(db))
-	r.Get("/api/cve/findings", cveFindingsHandler(db))
-	r.Get("/api/cve/report", cveReportHandler(db, cveReport))
+	r.Get("/api/overview", overviewHandler(db, products, fleet.Default().Slug, overview))
+	r.Get("/api/cve/scans", cveScansHandler(db, products))
+	r.Get("/api/cve/findings", cveFindingsHandler(db, products))
+	r.Get("/api/cve/report", cveReportHandler(db, cveReport, products))
 	r.Get("/api/qa", qaDashboardHandler(qaSvc))
 
 	// State-changing actions: signed-in, allowlisted users only.
 	r.Group(func(r chi.Router) {
 		r.Use(authSvc.RequireUser, authSvc.CheckOrigin)
+		mountProductWrites(r, products, h)
 		r.Post("/api/rebuild", rebuildHandler(fleet))
 		r.Post("/api/telemetry", telemetrySetHandler(telemetryEnabled))
 		if rescan != nil {
@@ -134,7 +139,7 @@ func NewRouter(db *sql.DB, h *hub.Hub, fleet *obs.Fleet, ws Statter, telemetryEn
 			r.Get("/api/release/github", releaseGitHubHandler(ghc))
 		}
 		if rel != nil {
-			mountRelease(r, rel, authSvc.CheckOrigin)
+			mountRelease(r, rel, products, authSvc.CheckOrigin)
 		}
 	})
 

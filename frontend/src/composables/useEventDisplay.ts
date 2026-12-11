@@ -1,4 +1,5 @@
-import type { Event, EventType } from '../types/api'
+import type { Event, EventType, Product } from '../types/api'
+import { useProducts } from './useProducts'
 
 export const GLYPH: Record<EventType, string> = {
   succeeded: '✓', failed: '✗', broken: '✗', unresolvable: '⚠',
@@ -25,16 +26,32 @@ export const GLYPH_BG: Record<EventType, string> = {
   cve_scan_started: 'var(--warn-tint)', cve_scan_finished: 'var(--warn-tint)', cve_scan_failed: 'var(--fail-tint)',
 }
 
-export const TAG_STYLE: Record<string, string> = {
-  ppg:       'background: var(--brand-purple-tint); color: var(--brand-purple);',
+const PRODUCT_TAG_STYLE = 'background: var(--brand-purple-tint); color: var(--brand-purple);'
+const DEFAULT_TAG_STYLE = 'background: var(--blocked-tint); color: var(--blocked);'
+
+const TAG_STYLE: Record<string, string> = {
   common:    'background: var(--blocked-tint); color: var(--blocked);',
   container: 'background: var(--info-tint); color: var(--info);',
   pr:        'background: var(--warn-tint); color: var(--warn);',
   release:   'background: var(--ok-tint); color: var(--ok);',
 }
 
-export const TAG_LABEL: Record<string, string> = {
-  ppg: 'PPG', common: 'Common', container: 'Container', pr: 'PR', release: 'Release',
+const TAG_LABEL: Record<string, string> = {
+  common: 'Common', container: 'Container', pr: 'PR', release: 'Release',
+}
+
+// A tag equal to a product id is that product's tag.
+function productForTag(tag: string): Product | undefined {
+  const { products, selected } = useProducts()
+  return products.value.find(p => p.id === tag) ?? (selected.value.id === tag ? selected.value : undefined)
+}
+
+export function tagStyle(tag: string): string {
+  return TAG_STYLE[tag] ?? (productForTag(tag) ? PRODUCT_TAG_STYLE : DEFAULT_TAG_STYLE)
+}
+
+export function tagLabel(tag: string): string {
+  return TAG_LABEL[tag] ?? productForTag(tag)?.label ?? tag
 }
 
 export function eventTitle(event: Event): string {

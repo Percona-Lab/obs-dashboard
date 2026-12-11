@@ -28,6 +28,8 @@ type Poller struct {
 	hub      *hubpkg.Hub
 	ws       *workingset.WorkingSet
 	gate     PollGate
+	products ProductSet
+	trigger  chan struct{}
 	// releaseTagsAt records, per release project, when its published
 	// containers were last queued for a tag refresh. In memory only, so a
 	// restart refreshes every release project on the first tick.
@@ -40,8 +42,17 @@ type Poller struct {
 // stay at the first one seen.
 const releaseTagsInterval = 24 * time.Hour
 
-func NewPoller(client *Fleet, db *sql.DB, interval time.Duration, h *hubpkg.Hub, ws *workingset.WorkingSet, gate PollGate) *Poller {
-	return &Poller{client: client, db: db, interval: interval, hub: h, ws: ws, gate: gate, releaseTagsAt: map[string]time.Time{}}
+func NewPoller(client *Fleet, db *sql.DB, interval time.Duration, h *hubpkg.Hub, ws *workingset.WorkingSet, gate PollGate, products ProductSet) *Poller {
+	return &Poller{client: client, db: db, interval: interval, hub: h, ws: ws, gate: gate, products: products,
+		trigger: make(chan struct{}, 1), releaseTagsAt: map[string]time.Time{}}
+}
+
+// Trigger asks for a discovery pass now; non-blocking, coalesces.
+func (p *Poller) Trigger() {
+	select {
+	case p.trigger <- struct{}{}:
+	default:
+	}
 }
 
 // Run blocks until ctx is cancelled. It ticks immediately on first call
@@ -65,6 +76,8 @@ func (p *Poller) Run(ctx context.Context) {
 				p.tick(ctx)
 			}
 		case <-wake:
+			p.tick(ctx)
+		case <-p.trigger:
 			p.tick(ctx)
 		}
 	}
@@ -103,7 +116,7 @@ func (p *Poller) tick(ctx context.Context) {
 		if ctx.Err() != nil {
 			return
 		}
-		kind := Classify(project)
+		kind := Classify(project, p.products)
 		if kind == KindUnknown {
 			continue
 		}
@@ -145,7 +158,7 @@ func (p *Poller) tick(ctx context.Context) {
 			p.releaseTagsAt[project] = time.Now()
 		}
 
-		tags := ProjectTags(project)
+		tags := ProjectTags(project, p.products)
 		for pkgName, targets := range byPkg {
 			key := project + "/" + pkgName
 			prev := byKey[key]

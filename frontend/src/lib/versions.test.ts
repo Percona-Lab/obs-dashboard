@@ -80,6 +80,20 @@ describe('deriveVersionKeys', () => {
   })
 })
 
+describe('Releases contexts (anyUnit)', () => {
+  it('keeps non-numeric units as plain keys for a tools Releases context', () => {
+    expect(deriveVersionKeys(['tools:releases:percona-release'], 'tools:releases', undefined)).toEqual([])
+    expect(deriveVersionKeys(['tools:releases:percona-release'], 'tools:releases', undefined, true)).toEqual(['percona-release'])
+  })
+  it('derives the same keys as before for PPG Releases', () => {
+    expect(deriveVersionKeys(['ppg:releases:18:extras', 'ppg:releases:17'], 'ppg:releases', undefined, true)).toEqual(['18', '17'])
+  })
+  it('scopes a non-numeric unit only when anyUnit is set', () => {
+    expect(scopedByVersion('tools:releases:percona-release', 'tools:releases', undefined)).toBe(false)
+    expect(scopedByVersion('tools:releases:percona-release', 'tools:releases', undefined, true)).toBe(true)
+  })
+})
+
 describe('scopedByVersion', () => {
   it('scopes projects under a product prefix and never the shared trees or root', () => {
     expect(scopedByVersion('ppg:staging:common:tools', 'ppg:staging', ABSORBED)).toBe(true)

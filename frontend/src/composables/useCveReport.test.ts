@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises } from '@vue/test-utils'
 import { resetCveReportForTests, useCveReport } from './useCveReport'
 import { resetCveSeenForTests, useCveSeen } from './useCveSeen'
+import { resetProductsForTests, useProducts } from './useProducts'
 import type { CveReport, CveRow } from '../types/cveReport'
 
 function row(name: string, ids: string[]): CveRow {
@@ -25,6 +26,7 @@ beforeEach(() => {
   localStorage.clear()
   resetCveSeenForTests()
   resetCveReportForTests()
+  resetProductsForTests()
   fetchMock = vi.fn(async () => ({ ok: true, statusText: 'OK', json: async () => fixtureReport }))
   vi.stubGlobal('fetch', fetchMock)
   vi.stubGlobal('EventSource', FakeES)
@@ -37,7 +39,7 @@ describe('useCveReport', () => {
     r.start(); r.start()
     await flushPromises()
     expect(fetchMock).toHaveBeenCalledTimes(1)
-    expect(fetchMock.mock.calls[0][0]).toBe('/api/cve/report')
+    expect(fetchMock.mock.calls[0][0]).toBe('/api/cve/report?product=ppg')
     expect(r.report.value).toEqual(fixtureReport)
   })
 
@@ -70,5 +72,19 @@ describe('useCveReport', () => {
     FakeES.last!.onmessage!()
     await vi.advanceTimersByTimeAsync(2000)
     expect(fetchMock).toHaveBeenCalledTimes(2)
+  })
+
+  it('sends the selected product and refetches when it changes', async () => {
+    const { products, selectedId } = useProducts()
+    products.value = [
+      { id: 'ppg', label: 'PPG', unit_label: 'PostgreSQL', tiers: [] },
+      { id: 'tools', label: 'Tools', unit_label: 'Tool', tiers: [] },
+    ]
+    useCveReport().start()
+    await flushPromises()
+    expect(fetchMock.mock.calls.map(c => c[0])).toEqual(['/api/cve/report?product=ppg'])
+    selectedId.value = 'tools'
+    await flushPromises()
+    expect(fetchMock.mock.calls.map(c => c[0])).toEqual(['/api/cve/report?product=ppg', '/api/cve/report?product=tools'])
   })
 })

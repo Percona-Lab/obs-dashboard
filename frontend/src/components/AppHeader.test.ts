@@ -7,6 +7,7 @@ import { useUpgrades, resetUpgradesForTests } from '../composables/useUpgrades'
 import { useRelease, resetReleaseForTests } from '../composables/useRelease'
 import { useCveReport, resetCveReportForTests } from '../composables/useCveReport'
 import { resetCveSeenForTests } from '../composables/useCveSeen'
+import { useProducts, resetProductsForTests } from '../composables/useProducts'
 
 function mountHeader() {
   return mount(AppHeader, { props: { theme: 'light', mainTab: 'overview' } })
@@ -118,5 +119,33 @@ describe('AppHeader QA tab', () => {
     const w = mount(AppHeader, { props: { theme: 'light', mainTab: 'overview', qaEnabled: true } })
     await w.find('[data-testid="qa-tab"]').trigger('click')
     expect(w.emitted('update:main-tab')).toEqual([['qa']])
+  })
+})
+
+describe('AppHeader product switcher', () => {
+  const ppg = { id: 'ppg', label: 'PPG', unit_label: 'PostgreSQL', tiers: ['devel', 'staging', 'releases'] as const }
+  const tools = { id: 'tools', label: 'Tools', unit_label: 'Tool', tiers: ['staging'] as const }
+  beforeEach(() => {
+    resetProductsForTests()
+    useProducts().products.value = [{ ...ppg, tiers: [...ppg.tiers] }, { ...tools, tiers: [...tools.tiers] }]
+  })
+  afterEach(() => resetProductsForTests())
+
+  it('sits left of the tabs and selects a product', async () => {
+    const w = mount(AppHeader, { props: { theme: 'light', mainTab: 'board' } })
+    const sw = w.find('[data-testid="product-switcher"]')
+    expect(sw.findAll('option').map(o => o.text())).toEqual(['PPG', 'Tools'])
+    const order = sw.element.compareDocumentPosition(w.find('.tab-switcher').element)
+    expect(order & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    await sw.setValue('tools')
+    expect(useProducts().selectedId.value).toBe('tools')
+    expect(w.emitted('update:main-tab')).toBeUndefined()
+  })
+
+  it('does not offer the QA tab for a non-default product', () => {
+    useProducts().selectedId.value = 'tools'
+    const w = mount(AppHeader, { props: { theme: 'light', mainTab: 'overview', qaEnabled: true } })
+    expect(w.find('[data-testid="qa-tab"]').exists()).toBe(false)
+    expect(w.find('[data-testid="cves-tab"]').exists()).toBe(true)
   })
 })

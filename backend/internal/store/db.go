@@ -188,6 +188,13 @@ CREATE TABLE IF NOT EXISTS qa_audit (
     all_majors INTEGER NOT NULL DEFAULT 0,
     ticket     TEXT    NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS products (
+    id         TEXT PRIMARY KEY,
+    label      TEXT    NOT NULL,
+    unit_label TEXT    NOT NULL,
+    position   INTEGER NOT NULL
+);
 `
 
 // columnExists reports whether table has a column named col.

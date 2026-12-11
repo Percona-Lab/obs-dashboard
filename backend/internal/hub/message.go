@@ -34,3 +34,9 @@ func InstanceHealth(payload any) []byte {
 	out, _ := json.Marshal(Msg{Type: "instance_health", Data: d})
 	return out
 }
+
+// ProductsChanged tells open dashboards to refetch the product list.
+func ProductsChanged() []byte {
+	out, _ := json.Marshal(Msg{Type: "products_changed"})
+	return out
+}

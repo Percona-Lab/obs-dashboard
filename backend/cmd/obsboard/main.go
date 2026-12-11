@@ -25,6 +25,7 @@ import (
 	"github.com/percona/obs-dashboard/internal/mq"
 	"github.com/percona/obs-dashboard/internal/obs"
 	"github.com/percona/obs-dashboard/internal/presence"
+	"github.com/percona/obs-dashboard/internal/product"
 	"github.com/percona/obs-dashboard/internal/qa"
 	"github.com/percona/obs-dashboard/internal/release"
 	"github.com/percona/obs-dashboard/internal/store"
@@ -61,6 +62,11 @@ func run() error {
 		return fmt.Errorf("store: %w", err)
 	}
 	defer db.Close()
+
+	products, err := product.NewRegistry(db)
+	if err != nil {
+		return fmt.Errorf("products: %w", err)
+	}
 
 	ctx, cancel := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer cancel()
@@ -185,11 +191,14 @@ func run() error {
 	pool.Start(ctx)
 	ws.StartScheduler(ctx)
 
-	poller := obs.NewPoller(fleet, db, cfg.Poller.Interval, h, ws, gate)
+	poller := obs.NewPoller(fleet, db, cfg.Poller.Interval, h, ws, gate, products)
+	// The API announces list changes to dashboards itself; a changed list
+	// also needs a fresh poll pass (cheap and bounded).
+	products.OnChange(poller.Trigger)
 
 	go poller.Run(ctx)
 	for _, inst := range fleet.Instances() {
-		go mq.NewConsumer(inst, fleet, db, h, ws).Run(ctx)
+		go mq.NewConsumer(inst, fleet, db, h, ws, products).Run(ctx)
 	}
 	go runPruner(ctx, db, cfg.Poller.Interval, cfg.Store.EventRetention, cfg.Store.MetricsRetention)
 
@@ -243,7 +252,7 @@ func run() error {
 		slog.Info("qa: enabled", "jenkins", cfg.QA.JenkinsURL != "")
 	}
 
-	router := api.NewRouter(db, h, fleet, ws, telemetryEnabled, cfg.Telemetry.Interval, gate, authSvc, upg, scanner, rel, qaSvc, conn, logs)
+	router := api.NewRouter(db, h, fleet, products, ws, telemetryEnabled, cfg.Telemetry.Interval, gate, authSvc, upg, scanner, rel, qaSvc, conn, logs)
 
 	go fleet.RunHealthWatch(ctx, 15*time.Second, func(slug string, health obs.Health) {
 		h.Notify(hub.InstanceHealth(map[string]any{"slug": slug, "health": health}))

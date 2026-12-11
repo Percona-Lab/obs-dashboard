@@ -14,11 +14,6 @@ const (
 	StatusNoStaging = "no_staging"
 )
 
-const (
-	releasesPrefix = "ppg:releases"
-	stagingPrefix  = "ppg:staging"
-)
-
 type ReleasedCVE struct {
 	ID            string `json:"id"`
 	Pkg           string `json:"pkg"`
@@ -44,12 +39,15 @@ type ReleasedImage struct {
 
 type cveKey struct{ id, pkg string }
 
-// stagingProjectOf maps a released project to its staging counterpart.
+// stagingProjectOf maps "<product>:releases:…" to "<product>:staging:…" by
+// swapping the second segment; any other project is returned unchanged.
 func stagingProjectOf(project string) string {
-	if strings.HasPrefix(project, releasesPrefix) {
-		return stagingPrefix + strings.TrimPrefix(project, releasesPrefix)
+	parts := strings.Split(project, ":")
+	if len(parts) < 2 || parts[1] != "releases" {
+		return project
 	}
-	return project
+	parts[1] = "staging"
+	return strings.Join(parts, ":")
 }
 
 // BuildReleased pairs released scans with staging scans. versions maps

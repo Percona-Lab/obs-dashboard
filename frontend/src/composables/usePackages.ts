@@ -26,8 +26,11 @@ export function usePackages(
   apiBase: MaybeRef<string>,
   version: MaybeRef<string>,
   context: MaybeRef<Context>,
+  // Optional project filter applied to everything derived from the fetch.
+  shown: (project: string) => boolean = () => true,
 ) {
-  const data = ref<Package[]>([])
+  const fetched = ref<Package[]>([])
+  const data = computed(() => fetched.value.filter(p => shown(p.project)))
   const loading = ref(false)
   const error = ref<string | null>(null)
 
@@ -40,7 +43,7 @@ export function usePackages(
       // Client-side matchesVersion handles per-version filtering in `sorted`.
       const res = await fetch(`${base}/_/packages`)
       if (!res.ok) throw new Error(`HTTP ${res.status}`)
-      data.value = await res.json()
+      fetched.value = await res.json()
     } catch (e) {
       error.value = String(e)
     } finally {
@@ -56,6 +59,7 @@ export function usePackages(
       data.value.map(p => p.project),
       ctx.prefix,
       ctx.allowedSubprojects,
+      ctx.anyUnit,
     )
   })
 
@@ -69,7 +73,7 @@ export function usePackages(
         // Shared common trees live outside the context prefix and are
         // always shown, as are non-numeric projects in catch-all contexts;
         // everything else scopes to the key.
-        if (!scopedByVersion(pkg.project, ctx.prefix, ctx.allowedSubprojects)) return true
+        if (!scopedByVersion(pkg.project, ctx.prefix, ctx.allowedSubprojects, ctx.anyUnit)) return true
         return matchesVersionKey(pkg.project, ctx.prefix, ver, ctx.allowedSubprojects)
       })
       .sort((a, b) => (SEVERITY[b.rollup_state] ?? 0) - (SEVERITY[a.rollup_state] ?? 0))
@@ -81,5 +85,5 @@ export function usePackages(
       (instances.length === 0 || (p.targets ?? []).some(t => !!t.instance && instances.includes(t.instance))))
   }
 
-  return { data: sorted, rawData: data, availableVersions, loading, error, refresh, filterByTags }
+  return { data: sorted, rawData: fetched, availableVersions, loading, error, refresh, filterByTags }
 }

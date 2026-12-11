@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
-import { describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it } from 'vitest'
 import { mount } from '@vue/test-utils'
 import CveReleasedView from './CveReleasedView.vue'
+import { resetProductsForTests, useProducts } from '../../composables/useProducts'
 import type { ReleasedImage } from '../../types/cveReport'
 
 const image: ReleasedImage = {
@@ -21,13 +22,26 @@ const image: ReleasedImage = {
 }
 
 describe('CveReleasedView', () => {
-  it('shows the fixed count, both versions and the PG major with repo', () => {
+  beforeEach(() => resetProductsForTests())
+
+  it('titles images with the selected product unit label and a non-numeric unit', () => {
+    useProducts().products.value = [
+      { id: 'ppg', label: 'PPG', unit_label: 'PostgreSQL', tiers: [] },
+      { id: 'tools', label: 'Tools', unit_label: 'Tool', tiers: [] },
+    ]
+    useProducts().selectedId.value = 'tools'
+    const tool = { ...image, project: 'tools:releases:percona-release:containers', staging_project: 'tools:staging:percona-release:containers' }
+    const w = mount(CveReleasedView, { props: { released: [tool] } })
+    expect(w.text()).toContain('Tool percona-release · ubi9')
+  })
+
+  it('shows the fixed count, both versions and the unit with repo', () => {
     const w = mount(CveReleasedView, { props: { released: [image] } })
     const text = w.text()
     expect(text).toContain('1 of 3')
     expect(text).toContain('18.4-1-1.1')
     expect(text).toContain('18.4-1-2.34')
-    expect(text).toContain('18 · ubi9')
+    expect(text).toContain('PostgreSQL 18 · ubi9')
   })
 
   it('expands to the status of each CVE and links an open one to its staging row', async () => {

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRelease } from '../../composables/useRelease'
+import { useProducts } from '../../composables/useProducts'
 import ReleaseUnitList from './ReleaseUnitList.vue'
 import FreezeCard from './FreezeCard.vue'
 import ReleaseHistory from './ReleaseHistory.vue'
@@ -13,6 +14,7 @@ import type { ReleaseState, ReleaseStep } from '../../types/release'
 const emit = defineEmits<{ 'open-builds': [] }>()
 const { snapshot, units, unitsError, unitsLoaded, loadFailed, notice, busy, loadUnits, cut, freeze, freezeError, loadFreeze, setFreeze } = useRelease()
 
+const { selected: product } = useProducts()
 const selectedId = ref<string | null>(null)
 
 const STEP_LABEL: Record<ReleaseStep, string> = {
@@ -131,7 +133,7 @@ const when = (iso: string | null) => {
 
       <section data-testid="history" class="rounded-[14px] border border-border bg-bg-card p-5">
         <h3 class="m-0 mb-3 text-[14px] font-bold text-text-primary">History</h3>
-        <ReleaseHistory />
+        <ReleaseHistory :key="product.id" />
       </section>
     </template>
   </section>

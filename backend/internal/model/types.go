@@ -174,3 +174,10 @@ type Event struct {
 	// logical events (e.g. CVE scans).
 	Instance string `json:"instance,omitempty"`
 }
+
+// Product is one product the dashboard tracks. ID is the OBS project prefix.
+type Product struct {
+	ID        string `json:"id"`
+	Label     string `json:"label"`
+	UnitLabel string `json:"unit_label"`
+}

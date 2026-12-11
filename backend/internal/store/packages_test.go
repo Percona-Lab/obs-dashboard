@@ -1197,3 +1197,30 @@ func TestGetVersionlessBuiltPackages(t *testing.T) {
 		t.Fatalf("GetVersionlessBuiltPackages = %v, want %v", names, want)
 	}
 }
+
+func TestQueryDistinctReposMatchesWholeSegments(t *testing.T) {
+	db, err := Open(":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+
+	insert := func(project, name, targets string) {
+		t.Helper()
+		if _, err := db.Exec(`INSERT INTO packages (project, name, rollup_state, ok_targets, total_targets, targets_json, updated_at)
+            VALUES (?, ?, 'building', 0, 0, ?, ?)`, project, name, targets, time.Now().UTC()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	insert("tools:staging:percona-release", "a", `[{"repo":"EL_9"}]`)
+	insert("tools:staging:percona-release:extras", "b", `[{"repo":"Debian_12"}]`)
+	insert("tools:staging:percona-release-ng", "c", `[{"repo":"EL_7"}]`)
+
+	repos, err := QueryDistinctRepos(db, "tools:staging:percona-release")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(repos) != 2 || repos[0] != "Debian_12" || repos[1] != "EL_9" {
+		t.Errorf("got %v, want [Debian_12 EL_9] without the sibling's EL_7", repos)
+	}
+}

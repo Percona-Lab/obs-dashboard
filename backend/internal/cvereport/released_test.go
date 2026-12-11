@@ -172,3 +172,19 @@ func TestBuildReport(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestStagingProjectOfAnyProduct(t *testing.T) {
+	for in, want := range map[string]string{
+		"tools:releases:x:containers": "tools:staging:x:containers",
+		"ppg:releases:18:containers":  "ppg:staging:18:containers",
+		"ppg:releases":                "ppg:staging",
+		"tools:staging:x":             "tools:staging:x",
+		"tools:devel:x":               "tools:devel:x",
+		"releases:x":                  "releases:x",
+		"ppg:releasesx:1":             "ppg:releasesx:1",
+	} {
+		if got := stagingProjectOf(in); got != want {
+			t.Errorf("stagingProjectOf(%q) = %q, want %q", in, got, want)
+		}
+	}
+}

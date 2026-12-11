@@ -1,8 +1,10 @@
 import { describe, it, expect } from 'vitest'
 import { ref } from 'vue'
 import { useEvents } from './useEvents'
-import { PPG_STAGING_CONTEXT } from '../lib/contexts'
+import { stagingContext } from '../lib/contexts'
 import type { Context, Event } from '../types/api'
+
+const PPG_STAGING_CONTEXT = stagingContext({ id: 'ppg', label: 'PPG', unit_label: 'PostgreSQL', tiers: ['devel', 'staging', 'releases'] })
 
 function ev(project: string): Event {
   return { project, package: 'p', tags: [] } as unknown as Event

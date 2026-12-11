@@ -3,13 +3,15 @@ import { computed, ref, watch } from 'vue'
 import type { UnitFreeze, UnitRow } from '../../types/release'
 import ReleaseSpinner from './ReleaseSpinner.vue'
 import { groupUnits } from '../../lib/unitGroups'
+import { useProducts } from '../../composables/useProducts'
 
 const props = defineProps<{ units: UnitRow[]; busy: boolean; error: string; freeze: UnitFreeze[] | null }>()
 const emit = defineEmits<{ cut: [units: string[]]; open: [releaseId: string]; 'open-builds': [] }>()
 
 const ticked = ref<string[]>([])
 
-const groups = computed(() => groupUnits(props.units))
+const { selected: product } = useProducts()
+const groups = computed(() => groupUnits(props.units, product.value.unit_label))
 
 // Drop ticks on units that are no longer tickable, so one that is blocked and
 // later tickable again is not silently re-ticked.

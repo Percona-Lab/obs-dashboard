@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import type { Event } from '../types/api'
-import { GLYPH, GLYPH_COLOR, GLYPH_BG, TAG_STYLE, TAG_LABEL, eventTitle, timeStr, showReason, displayVersion } from '../composables/useEventDisplay'
+import { GLYPH, GLYPH_COLOR, GLYPH_BG, tagStyle, tagLabel, eventTitle, timeStr, showReason, displayVersion } from '../composables/useEventDisplay'
 
 const props = defineProps<{
   project: string
@@ -71,8 +71,8 @@ function reasonCanExpand(event: Event): boolean {
         <div class="flex items-center gap-[6px] flex-wrap mt-[1px]">
           <span
             v-for="tag in tags" :key="tag"
-            :style="`font-size: 9px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; padding: 2px 6px; border-radius: 5px; ${TAG_STYLE[tag] ?? 'background: var(--blocked-tint); color: var(--blocked);'}`"
-          >{{ TAG_LABEL[tag] ?? tag }}</span>
+            :style="`font-size: 9px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; padding: 2px 6px; border-radius: 5px; ${tagStyle(tag)}`"
+          >{{ tagLabel(tag) }}</span>
           <span
             v-if="displayVersion(head.version, tags.includes('container'))"
             :style="{

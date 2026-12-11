@@ -144,8 +144,9 @@ func releaseArtifactsHandler(db *sql.DB, fleet *obs.Fleet, cache *releaseArtifac
 			return
 		}
 
-		response, err := cache.Get(r.Context(), version, func(ctx context.Context) (ReleaseArtifactsResponse, error) {
-			return buildReleaseArtifacts(ctx, fleet, version)
+		product := chi.URLParam(r, "product")
+		response, err := cache.Get(r.Context(), product+":"+version, func(ctx context.Context) (ReleaseArtifactsResponse, error) {
+			return buildReleaseArtifacts(ctx, fleet, product, version)
 		})
 		if err != nil {
 			http.Error(w, "failed to fetch release artifacts: "+err.Error(), http.StatusBadGateway)
@@ -180,8 +181,8 @@ func attachReleaseCveScans(db *sql.DB, images []ReleaseContainerArtifact) {
 	}
 }
 
-func buildReleaseArtifacts(ctx context.Context, client *obs.Fleet, version string) (ReleaseArtifactsResponse, error) {
-	project := "ppg:releases:" + version
+func buildReleaseArtifacts(ctx context.Context, client *obs.Fleet, product, version string) (ReleaseArtifactsResponse, error) {
+	project := product + ":releases:" + version
 	binaries, err := client.ProjectBinaryList(ctx, project)
 	if err != nil {
 		return ReleaseArtifactsResponse{}, err

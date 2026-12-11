@@ -1,7 +1,8 @@
-import { computed, readonly, ref } from 'vue'
+import { computed, readonly, ref, watch } from 'vue'
 import type { CveReport } from '../types/cveReport'
 import { countNew } from '../lib/cveReport'
 import { useCveSeen } from './useCveSeen'
+import { useProducts } from './useProducts'
 
 // Module-level singleton: the header badge and the CVEs panel share one
 // report and one stream subscription.
@@ -13,19 +14,33 @@ let es: EventSource | null = null
 let debounce: ReturnType<typeof setTimeout> | null = null
 let started = false
 
+const { selected } = useProducts()
+let seq = 0
+
 async function refresh(): Promise<void> {
+  const mine = ++seq
   loading.value = true
   try {
-    const res = await fetch('/api/cve/report')
+    const res = await fetch(`/api/cve/report?product=${encodeURIComponent(selected.value.id)}`)
     if (!res.ok) throw new Error(res.statusText)
-    report.value = await res.json() as CveReport
+    const body = await res.json() as CveReport
+    if (mine !== seq) return // a newer request (another product) superseded this one
+    report.value = body
     error.value = null
   } catch (e) {
+    if (mine !== seq) return
     error.value = e instanceof Error ? e.message : 'failed to load CVE report'
   } finally {
-    loading.value = false
+    if (mine === seq) loading.value = false
   }
 }
+
+// A product switch shows the new product's report, not the previous one's.
+watch(() => selected.value.id, () => {
+  if (!started) return
+  report.value = null
+  void refresh()
+})
 
 // Idempotent: the first call fetches and subscribes to the app's global
 // stream; any message schedules a debounced refetch (mirrors useOverviewData).

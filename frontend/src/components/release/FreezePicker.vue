@@ -2,6 +2,7 @@
 import { computed, onMounted, ref } from 'vue'
 import type { UnitFreeze, UnitRow } from '../../types/release'
 import { groupUnits } from '../../lib/unitGroups'
+import { useProducts } from '../../composables/useProducts'
 import ReleaseSpinner from './ReleaseSpinner.vue'
 
 const props = defineProps<{ freeze: UnitFreeze[]; units: UnitRow[]; busy: boolean }>()
@@ -11,7 +12,8 @@ const ticked = ref<string[]>([])
 const cancelBtn = ref<HTMLButtonElement | null>(null)
 onMounted(() => cancelBtn.value?.focus())
 
-const groups = computed(() => groupUnits(props.units))
+const { selected: product } = useProducts()
+const groups = computed(() => groupUnits(props.units, product.value.unit_label))
 const stateOf = (unit: string) => props.freeze.find((f) => f.unit === unit)
 
 // Why a unit cannot be ticked; '' when it can.

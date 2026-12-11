@@ -28,6 +28,9 @@ type stubRelease struct {
 	calls []string
 	kinds []string // ApproveQA's kinds
 
+	unitRows     []release.UnitRow    // returned by Units
+	snap         []release.Release    // returned by Snapshot
+	hist         []release.HistoryRow // returned by History
 	freeze       []release.UnitFreeze // returned by FreezeStates
 	freezeEmail  string               // email SetFreeze was called with
 	freezeAction string               // action SetFreeze was called with
@@ -41,12 +44,21 @@ func (s *stubRelease) rec(name string, ctx context.Context) error {
 }
 
 func (s *stubRelease) Snapshot(ctx context.Context) (release.Snapshot, error) {
+	if s.snap != nil {
+		return release.Snapshot{Releases: s.snap}, s.rec("snapshot", ctx)
+	}
 	return release.Snapshot{Releases: []release.Release{}}, s.rec("snapshot", ctx)
 }
 func (s *stubRelease) Units(ctx context.Context) ([]release.UnitRow, error) {
+	if s.unitRows != nil {
+		return s.unitRows, s.rec("units", ctx)
+	}
 	return []release.UnitRow{}, s.rec("units", ctx)
 }
 func (s *stubRelease) History(ctx context.Context, page int) ([]release.HistoryRow, bool, error) {
+	if s.hist != nil {
+		return s.hist, s.more, s.rec(fmt.Sprintf("history%d", page), ctx)
+	}
 	return []release.HistoryRow{}, s.more, s.rec(fmt.Sprintf("history%d", page), ctx)
 }
 func (s *stubRelease) Cut(ctx context.Context, email string, units []string) (string, error) {
@@ -124,7 +136,7 @@ func routerFull(t *testing.T, rel ReleaseService, qaSvc QAService, ghc GitHubChe
 		t.Fatal(err)
 	}
 	obsClient := obs.SingleFleet(obs.NewClient(stubOBSServer(t).URL, "user", "pass"), "isv:percona")
-	return NewRouter(db, hub.New(), obsClient, fakeStatter{}, new(atomic.Bool), time.Duration(0), fakePollState{s: "active"}, auth.NewService(db, opts), nil, nil, rel, qaSvc, ghc, nil), sid
+	return NewRouter(db, hub.New(), obsClient, testProducts(), fakeStatter{}, new(atomic.Bool), time.Duration(0), fakePollState{s: "active"}, auth.NewService(db, opts), nil, nil, rel, qaSvc, ghc, nil), sid
 }
 
 func relCall(h http.Handler, method, path, body, origin, sid string) *httptest.ResponseRecorder {
@@ -449,6 +461,131 @@ func TestReleaseGitHubRoute(t *testing.T) {
 	for _, k := range []string{"app", "permissions", "token"} {
 		if _, ok := m[k]; ok {
 			t.Errorf("off body has %q", k)
+		}
+	}
+}
+
+func relUnitRow(name string) release.UnitRow {
+	return release.UnitRow{UnitDef: release.UnitDef{Unit: name}}
+}
+
+func relGetNames(t *testing.T, h http.Handler, sid, path, key, field string) []string {
+	t.Helper()
+	rec := relCall(h, "GET", path, "", "", sid)
+	if rec.Code != 200 {
+		t.Fatalf("%s: %d %s", path, rec.Code, rec.Body)
+	}
+	var out map[string]json.RawMessage
+	if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
+		t.Fatal(err)
+	}
+	var rows []map[string]any
+	if err := json.Unmarshal(out[key], &rows); err != nil {
+		t.Fatal(err)
+	}
+	names := []string{}
+	for _, r := range rows {
+		names = append(names, fmt.Sprint(r[field]))
+	}
+	return names
+}
+
+func eqNames(a, b []string) bool { return strings.Join(a, ",") == strings.Join(b, ",") }
+
+func TestReleaseUnitsByProduct(t *testing.T) {
+	st := &stubRelease{unitRows: []release.UnitRow{
+		relUnitRow("ppg:staging:18"), relUnitRow("tools:staging:percona-release"),
+		relUnitRow("tool:staging:x"), relUnitRow("toolsx:staging:y"), relUnitRow("tools"),
+	}}
+	h, sid := releaseRouter(t, st)
+	for path, want := range map[string][]string{
+		"/api/release/units?product=tools": {"tools:staging:percona-release", "tools"},
+		"/api/release/units?product=ppg":   {"ppg:staging:18"},
+		"/api/release/units":               {"ppg:staging:18"},
+	} {
+		if got := relGetNames(t, h, sid, path, "units", "unit"); !eqNames(got, want) {
+			t.Errorf("%s: %v, want %v", path, got, want)
+		}
+	}
+}
+
+func TestReleaseFreezeByProduct(t *testing.T) {
+	st := &stubRelease{freeze: []release.UnitFreeze{
+		{Unit: "ppg:staging:18"}, {Unit: "tools:staging:a"}, {Unit: "tool:staging:b"},
+	}}
+	h, sid := releaseRouter(t, st)
+	for path, want := range map[string][]string{
+		"/api/release/freeze?product=tools": {"tools:staging:a"},
+		"/api/release/freeze":               {"ppg:staging:18"},
+	} {
+		if got := relGetNames(t, h, sid, path, "units", "unit"); !eqNames(got, want) {
+			t.Errorf("%s: %v, want %v", path, got, want)
+		}
+	}
+}
+
+func TestReleaseSnapshotMixedProducts(t *testing.T) {
+	us := func(names ...string) []release.UnitState {
+		var o []release.UnitState
+		for _, n := range names {
+			o = append(o, release.UnitState{Unit: n})
+		}
+		return o
+	}
+	st := &stubRelease{snap: []release.Release{
+		{ID: "a", Units: us("ppg:staging:18")},
+		{ID: "b", Units: us("tools:staging:x")},
+		{ID: "c", Units: us("ppg:staging:17", "tools:staging:y")},
+		{ID: "d", Units: us("tool:staging:z")},
+		{ID: "e"},
+		{ID: "f", CutUnits: []string{"tools:staging:z"}},
+	}}
+	h, sid := releaseRouter(t, st)
+	for path, want := range map[string][]string{
+		"/api/release/releases?product=tools": {"b", "c", "f"},
+		"/api/release/releases?product=ppg":   {"a", "c", "e"},
+		"/api/release/releases":               {"a", "c", "e"},
+	} {
+		if got := relGetNames(t, h, sid, path, "releases", "id"); !eqNames(got, want) {
+			t.Errorf("%s: %v, want %v", path, got, want)
+		}
+	}
+	rec := relCall(h, "GET", "/api/release/releases?product=tools", "", "", sid)
+	var snap release.Snapshot
+	_ = json.Unmarshal(rec.Body.Bytes(), &snap)
+	for _, r := range snap.Releases {
+		if r.ID == "c" && len(r.Units) != 2 {
+			t.Errorf("mixed release lost units: %+v", r.Units)
+		}
+	}
+}
+
+func TestReleaseHistoryByProduct(t *testing.T) {
+	st := &stubRelease{more: true, hist: []release.HistoryRow{
+		{ReleaseID: "1", Unit: "ppg:staging:18"}, {ReleaseID: "2", Unit: "tools:staging:x"},
+		{ReleaseID: "3", Unit: "tool:staging:y"}, {ReleaseID: "4"},
+	}}
+	h, sid := releaseRouter(t, st)
+	for path, want := range map[string][]string{
+		"/api/release/history?product=tools": {"2"},
+		"/api/release/history?product=ppg":   {"1", "4"},
+		"/api/release/history":               {"1", "4"},
+	} {
+		if got := relGetNames(t, h, sid, path, "rows", "release_id"); !eqNames(got, want) {
+			t.Errorf("%s: %v, want %v", path, got, want)
+		}
+	}
+	rec := relCall(h, "GET", "/api/release/history?product=tools", "", "", sid)
+	if !strings.Contains(rec.Body.String(), `"more":true`) {
+		t.Errorf("more not passed through: %s", rec.Body)
+	}
+}
+
+func TestReleaseUnknownProduct404(t *testing.T) {
+	h, sid := releaseRouter(t, &stubRelease{})
+	for _, p := range []string{"units", "releases", "history", "freeze"} {
+		if rec := relCall(h, "GET", "/api/release/"+p+"?product=nope", "", "", sid); rec.Code != 404 {
+			t.Errorf("%s: %d", p, rec.Code)
 		}
 	}
 }

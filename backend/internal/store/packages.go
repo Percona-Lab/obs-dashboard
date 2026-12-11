@@ -447,15 +447,16 @@ func QueryStaleBlockedTargets(db *sql.DB, cutoff time.Time) ([]BlockedTarget, er
 
 // QueryDistinctRepos returns the sorted list of distinct OBS repository names
 // (the "repo" field from targets_json) for non-container packages matching the
-// given project prefix.
+// given project, matched as a whole segment (the project itself or its
+// subprojects, never a sibling sharing the same leading characters).
 func QueryDistinctRepos(db *sql.DB, projectPrefix string) ([]string, error) {
 	// Exclude confirmed container images (is_container=1) so that their build
 	// repos aren't returned as package repos. Packages in :containers: subprojects
 	// with is_container=0 (e.g. PR builds) are intentionally included.
 	rows, err := db.Query(
 		`SELECT targets_json FROM packages
-		 WHERE project LIKE ? AND (is_container IS NULL OR is_container = 0)`,
-		projectPrefix+"%",
+		 WHERE (project = ? OR project LIKE ? || ':%') AND (is_container IS NULL OR is_container = 0)`,
+		projectPrefix, projectPrefix,
 	)
 	if err != nil {
 		return nil, err
@@ -685,4 +686,33 @@ func GetFinishedPackagesByProject(db *sql.DB, project string) ([]*model.Package,
 	}
 	defer rows.Close()
 	return scanPackages(db, rows)
+}
+
+// QueryProductTiers reports, per product (first project segment), which of
+// the tiers devel, staging and releases have at least one stored package.
+func QueryProductTiers(db *sql.DB) (map[string]map[string]bool, error) {
+	rows, err := db.Query(`SELECT DISTINCT project FROM packages`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]map[string]bool{}
+	for rows.Next() {
+		var project string
+		if err := rows.Scan(&project); err != nil {
+			return nil, err
+		}
+		parts := strings.SplitN(project, ":", 3)
+		if len(parts) < 2 {
+			continue
+		}
+		switch parts[1] {
+		case "devel", "staging", "releases":
+			if out[parts[0]] == nil {
+				out[parts[0]] = map[string]bool{}
+			}
+			out[parts[0]][parts[1]] = true
+		}
+	}
+	return out, rows.Err()
 }

@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import type { RebuildBar } from '../composables/useOverviewData'
-import { groupByCategory } from '../lib/overview'
+import { groupByCategory, groupOverviewProjects } from '../lib/overview'
+import { useProducts } from '../composables/useProducts'
 
 const props = defineProps<{
   bars: RebuildBar[]
@@ -9,8 +10,13 @@ const props = defineProps<{
   accentOf: (project: string) => string
 }>()
 
-// Devel / Releases / PRs sections; bars stay rebuild-sorted within each.
-const groups = computed(() => groupByCategory(props.bars, b => b.project))
+// Until the product list loads, fall back to the default product so rows show.
+const { products, selected } = useProducts()
+const productList = computed(() => products.value.length > 0 ? products.value : [selected.value])
+
+// One section per product, then shared and PR rows, each split into Devel / Staging / Releases / PRs; bars stay rebuild-sorted within each.
+const groups = computed(() => groupOverviewProjects(props.bars, productList.value)
+  .map(s => ({ ...s, categories: groupByCategory(s.rows, b => b.project) })))
 </script>
 
 <template>
@@ -25,7 +31,9 @@ const groups = computed(() => groupByCategory(props.bars, b => b.project))
     </div>
 
     <div v-else class="flex flex-col gap-3">
-      <template v-for="group in groups" :key="group.category">
+      <template v-for="section in groups" :key="section.key">
+        <div data-testid="product-title" class="text-[12px] font-bold text-text-primary mt-1 first:mt-0">{{ section.title }}</div>
+        <template v-for="group in section.categories" :key="group.category">
         <!-- Category separator -->
         <div class="flex items-center gap-2 mt-1 first:mt-0">
           <span class="text-[10.5px] font-bold uppercase tracking-[0.06em] text-text-secondary">{{ group.category }}</span>
@@ -52,6 +60,7 @@ const groups = computed(() => groupByCategory(props.bars, b => b.project))
           </div>
           <span class="font-mono text-[13px] font-bold text-right">{{ bar.count }}</span>
         </div>
+        </template>
       </template>
     </div>
   </div>

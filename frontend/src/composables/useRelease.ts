@@ -1,12 +1,17 @@
-import { ref, watch, type Ref, type WatchStopHandle } from 'vue'
+import { ref, watch, type Ref } from 'vue'
 import { handleUnauthorized } from './useAuth'
 import { errorText } from './http'
+import { useProducts } from './useProducts'
 import { pruneDrafts } from './useChangelogDrafts'
 import type { FreezeAction, HistoryPage, QAKindName, ReleaseAction, Snapshot, UnitFreeze, UnitRow } from '../types/release'
 
 export const RELEASE_POLL_MS = 15_000
 const CONFLICT_NOTICE = 'This release changed. The view has been refreshed.'
 const BASE = '/api/release'
+
+// The product every read is scoped to.
+const { selected: selectedProduct } = useProducts()
+const productQs = () => `product=${encodeURIComponent(selectedProduct.value.id)}`
 
 // Module-level singleton, like useAuth.
 const enabled = ref(false)
@@ -28,7 +33,7 @@ const freeze = ref<UnitFreeze[] | null>(null)
 const freezeError = ref('')
 
 let timer: ReturnType<typeof setInterval> | undefined
-let stopWatch: WatchStopHandle | undefined
+let stopWatch: (() => void) | undefined
 let removeVisibility: (() => void) | undefined
 let refreshing: Promise<void> | null = null
 
@@ -57,7 +62,7 @@ function doRefresh(fresh = false): Promise<void> {
   const mine = ++refreshSeq
   const p = (async () => {
     try {
-      const res = await fetch(`${BASE}/releases`)
+      const res = await fetch(`${BASE}/releases?${productQs()}`)
       if (res.status === 401) { handleUnauthorized(); return }
       if (!res.ok) { if (mine === refreshSeq) loadFailed.value = true; return }
       const next = (await res.json()) as Snapshot
@@ -85,7 +90,7 @@ let freezeSeq = 0
 async function loadFreeze(): Promise<void> {
   const mine = ++freezeSeq
   try {
-    const res = await fetch(`${BASE}/freeze`)
+    const res = await fetch(`${BASE}/freeze?${productQs()}`)
     if (res.status === 401) { handleUnauthorized(); return }
     if (!res.ok) { if (mine === freezeSeq) freezeError.value = await errorText(res); return }
     const units = ((await res.json()) as { units?: UnitFreeze[] }).units ?? []
@@ -98,17 +103,25 @@ async function loadFreeze(): Promise<void> {
   }
 }
 
+let unitsSeq = 0
+
+// Only the most recently started load writes, so a slow response for the
+// previous product cannot overwrite the units of the current one.
 async function loadUnits(): Promise<void> {
+  const mine = ++unitsSeq
   try {
-    const res = await fetch(`${BASE}/units`)
+    const res = await fetch(`${BASE}/units?${productQs()}`)
     if (res.status === 401) { handleUnauthorized(); return }
-    if (!res.ok) { unitsError.value = await errorText(res); return }
-    units.value = ((await res.json()) as { units: UnitRow[] }).units
-    unitsError.value = ''
+    if (!res.ok) { if (mine === unitsSeq) unitsError.value = await errorText(res); return }
+    const next = ((await res.json()) as { units: UnitRow[] }).units
+    if (mine === unitsSeq) {
+      units.value = next
+      unitsError.value = ''
+    }
   } catch {
-    unitsError.value = 'Network error'
+    if (mine === unitsSeq) unitsError.value = 'Network error'
   } finally {
-    unitsLoaded.value = true
+    if (mine === unitsSeq) unitsLoaded.value = true
   }
 }
 
@@ -213,7 +226,7 @@ async function rerunQa(id: string, head: string, lane: string): Promise<boolean>
 // null on any failure, so callers can tell an error from an empty page.
 async function loadHistory(page: number): Promise<HistoryPage | null> {
   try {
-    const res = await fetch(`${BASE}/history?page=${page}`)
+    const res = await fetch(`${BASE}/history?page=${page}&${productQs()}`)
     if (res.status === 401) { handleUnauthorized(); return null }
     if (!res.ok) return null
     const body = (await res.json()) as Partial<HistoryPage>
@@ -238,7 +251,22 @@ function start(active: Ref<boolean>): void {
     void loadFreeze()
     timer = setInterval(() => { void doRefresh(); void loadFreeze() }, RELEASE_POLL_MS)
   }
-  stopWatch = watch(active, sync)
+  const stopActive = watch(active, sync)
+  // Another product: drop what the old one showed and read the new one.
+  const stopProduct = watch(() => selectedProduct.value.id, () => {
+    refreshSeq++
+    refreshing = null
+    freezeSeq++
+    unitsSeq++
+    snapshot.value = null
+    units.value = []
+    freeze.value = null
+    if (!active.value || document.visibilityState !== 'visible') return
+    void doRefresh(true)
+    void loadFreeze()
+    void loadUnits()
+  })
+  stopWatch = () => { stopActive(); stopProduct() }
   document.addEventListener('visibilitychange', sync)
   removeVisibility = () => document.removeEventListener('visibilitychange', sync)
   sync()
@@ -266,6 +294,7 @@ export function resetReleaseForTests(): void {
   notice.value = ''
   busy.value = false
   freezeSeq = 0
+  unitsSeq = 0
   freeze.value = null
   freezeError.value = ''
 }

@@ -1,5 +1,7 @@
 <script setup lang="ts">
+import { computed } from 'vue'
 import type { Context } from '../types/api'
+import { useProducts } from '../composables/useProducts'
 import { useInstances } from '../composables/useInstances'
 import VersionSelector from './VersionSelector.vue'
 import { versionKeyProject } from '../lib/versions'
@@ -25,12 +27,15 @@ const emit = defineEmits<{
 
 const { instances, multi } = useInstances()
 
+const { products, selected: product } = useProducts()
+
 const TAGS = [
-  { id: 'ppg', label: 'PPG' },
   { id: 'common', label: 'Common' },
   { id: 'container', label: 'Container' },
   { id: 'tarball', label: 'Tarball' },
 ]
+// The switcher already scopes by product, so no chip is offered for a product id.
+const tags = computed(() => TAGS.filter(t => !products.value.some(p => p.id === t.id)))
 
 function formatTime(iso: string | null): string {
   if (!iso) return '—'
@@ -52,8 +57,8 @@ function tagStyle(_id: string, active: boolean): string {
   <div class="bg-bg-card border border-border rounded-[14px] px-[18px] py-[14px] flex flex-col gap-[13px]">
     <!-- Top row: tech badge + context selector + version tabs + updated -->
     <div class="flex items-center gap-2 sm:gap-4 flex-wrap">
-      <span class="inline-flex items-center px-3 py-[5px] rounded-lg bg-[var(--tint-postgres)] text-[var(--tech-postgres)] text-xs font-bold border border-[rgba(0,94,214,0.15)]">
-        PostgreSQL
+      <span data-testid="unit-badge" class="inline-flex items-center px-3 py-[5px] rounded-lg bg-[var(--tint-postgres)] text-[var(--tech-postgres)] text-xs font-bold border border-[rgba(0,94,214,0.15)]">
+        {{ product.unit_label }}
       </span>
 
       <!-- Context selector: dropdown when multiple contexts exist; the path badge always follows -->
@@ -94,8 +99,9 @@ function tagStyle(_id: string, active: boolean): string {
     <div class="flex items-center gap-[9px] flex-wrap border-t border-border pt-3">
       <span class="text-[11px] text-text-muted font-semibold uppercase tracking-[0.06em] mr-0.5">Tags</span>
       <button
-        v-for="t in TAGS"
+        v-for="t in tags"
         :key="t.id"
+        data-testid="tag-chip"
         @click="emit('toggle-tag', t.id)"
         :style="tagStyle(t.id, activeTags.includes(t.id))"
       >{{ t.label }}</button>
