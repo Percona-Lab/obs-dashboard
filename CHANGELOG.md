@@ -16,6 +16,8 @@ new variable or setting belongs under `### Added` or `### Changed`.
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-11
+
 ### Added
 
 - The dashboard supports more products than PPG. `percona/obs-packaging` now has a second product, `tools` (`percona-release` today), and its projects are tracked like PPG's. A product switcher in the header scopes the Builds, Artifacts, Release and CVEs tabs to one product; the choice is kept in the URL as `product=`, and links without it open the default product. The Overview stays one page for all products, grouped by product.
