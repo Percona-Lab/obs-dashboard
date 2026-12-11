@@ -538,10 +538,11 @@ func TestReleaseSnapshotMixedProducts(t *testing.T) {
 		{ID: "c", Units: us("ppg:staging:17", "tools:staging:y")},
 		{ID: "d", Units: us("tool:staging:z")},
 		{ID: "e"},
+		{ID: "f", CutUnits: []string{"tools:staging:z"}},
 	}}
 	h, sid := releaseRouter(t, st)
 	for path, want := range map[string][]string{
-		"/api/release/releases?product=tools": {"b", "c"},
+		"/api/release/releases?product=tools": {"b", "c", "f"},
 		"/api/release/releases?product=ppg":   {"a", "c", "e"},
 		"/api/release/releases":               {"a", "c", "e"},
 	} {
@@ -552,8 +553,10 @@ func TestReleaseSnapshotMixedProducts(t *testing.T) {
 	rec := relCall(h, "GET", "/api/release/releases?product=tools", "", "", sid)
 	var snap release.Snapshot
 	_ = json.Unmarshal(rec.Body.Bytes(), &snap)
-	if len(snap.Releases[1].Units) != 2 {
-		t.Errorf("mixed release lost units: %+v", snap.Releases[1].Units)
+	for _, r := range snap.Releases {
+		if r.ID == "c" && len(r.Units) != 2 {
+			t.Errorf("mixed release lost units: %+v", r.Units)
+		}
 	}
 }
 

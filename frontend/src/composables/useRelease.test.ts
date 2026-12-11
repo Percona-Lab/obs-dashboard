@@ -276,6 +276,47 @@ describe('useRelease', () => {
     ]))
   })
 
+  const twoProducts = () => {
+    const { products } = useProducts()
+    products.value = [
+      { id: 'ppg', label: 'PPG', unit_label: 'PostgreSQL', tiers: [] },
+      { id: 'tools', label: 'Tools', unit_label: 'Tool', tiers: [] },
+    ]
+  }
+  const urow = (unit: string) => ({ unit, members: [], release_project: '', release_dir: '', last_release: '', built: 1, total: 1, tickable: true })
+
+  it('a slow units response for the old product does not overwrite the new product', async () => {
+    twoProducts()
+    const waiting: Record<string, (r: Response) => void> = {}
+    vi.stubGlobal('fetch', vi.fn((url: string) => new Promise<Response>(res => { waiting[url] = res })))
+    const rel = useRelease()
+    const a = rel.loadUnits()
+    useProducts().selectedId.value = 'tools'
+    const b = rel.loadUnits()
+    waiting['/api/release/units?product=tools'](json({ units: [urow('tools:staging:x')] }))
+    await b
+    waiting['/api/release/units?product=ppg'](json({ units: [urow('ppg:staging:18')] }))
+    await a
+    expect(rel.units.value.map(u => u.unit)).toEqual(['tools:staging:x'])
+  })
+
+  it('a product switched while inactive loads its units when the panel mounts and asks', async () => {
+    twoProducts()
+    const f = vi.fn((url: string) => Promise.resolve(json(url.includes('/units') ? { units: [urow('tools:staging:x')] } : snap)))
+    vi.stubGlobal('fetch', f)
+    const rel = useRelease()
+    const active = ref(false)
+    rel.start(active)
+    useProducts().selectedId.value = 'tools'
+    await nextTick()
+    expect(rel.units.value).toEqual([])
+    // The panel is mounted again when the tab opens, and its onMounted calls loadUnits.
+    active.value = true
+    await nextTick()
+    await rel.loadUnits()
+    expect(rel.units.value.map(u => u.unit)).toEqual(['tools:staging:x'])
+  })
+
   // A fetch mock whose GET /releases calls stay pending until resolved by the test.
   function pendingGets() {
     const gets: ((s: unknown) => void)[] = []

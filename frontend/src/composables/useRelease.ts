@@ -103,17 +103,25 @@ async function loadFreeze(): Promise<void> {
   }
 }
 
+let unitsSeq = 0
+
+// Only the most recently started load writes, so a slow response for the
+// previous product cannot overwrite the units of the current one.
 async function loadUnits(): Promise<void> {
+  const mine = ++unitsSeq
   try {
     const res = await fetch(`${BASE}/units?${productQs()}`)
     if (res.status === 401) { handleUnauthorized(); return }
-    if (!res.ok) { unitsError.value = await errorText(res); return }
-    units.value = ((await res.json()) as { units: UnitRow[] }).units
-    unitsError.value = ''
+    if (!res.ok) { if (mine === unitsSeq) unitsError.value = await errorText(res); return }
+    const next = ((await res.json()) as { units: UnitRow[] }).units
+    if (mine === unitsSeq) {
+      units.value = next
+      unitsError.value = ''
+    }
   } catch {
-    unitsError.value = 'Network error'
+    if (mine === unitsSeq) unitsError.value = 'Network error'
   } finally {
-    unitsLoaded.value = true
+    if (mine === unitsSeq) unitsLoaded.value = true
   }
 }
 
@@ -249,6 +257,7 @@ function start(active: Ref<boolean>): void {
     refreshSeq++
     refreshing = null
     freezeSeq++
+    unitsSeq++
     snapshot.value = null
     units.value = []
     freeze.value = null
@@ -285,6 +294,7 @@ export function resetReleaseForTests(): void {
   notice.value = ''
   busy.value = false
   freezeSeq = 0
+  unitsSeq = 0
   freeze.value = null
   freezeError.value = ''
 }
