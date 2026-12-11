@@ -2,9 +2,10 @@
 import { computed, reactive } from 'vue'
 import type { OverviewProject } from '../types/overview'
 import type { CveScan } from '../types/api'
-import { oldestOpenLabel, oldestOpenColor, groupByCategory, formatFixHours } from '../lib/overview'
+import { oldestOpenLabel, oldestOpenColor, groupOverviewProjects, formatFixHours } from '../lib/overview'
 import { latestScanTime } from '../lib/cve'
 import CveFindingsTable from './CveFindingsTable.vue'
+import { useProducts } from '../composables/useProducts'
 import { useAuth } from '../composables/useAuth'
 import { useCveRescan } from '../composables/useCveRescan'
 
@@ -21,8 +22,12 @@ const projectsWithCves = computed(() =>
     .filter(p => p.images.length > 0),
 )
 
-// Devel / Releases / PRs sections, preserving snapshot order within each.
-const groups = computed(() => groupByCategory(projectsWithCves.value, p => p.project))
+// Until the product list loads, fall back to the default product so rows show.
+const { products, selected } = useProducts()
+const productList = computed(() => products.value.length > 0 ? products.value : [selected.value])
+
+// One section per product, then shared and PR rows, preserving snapshot order within each.
+const groups = computed(() => groupOverviewProjects(projectsWithCves.value, productList.value))
 
 // Keyed by project path (not array index) so expansion survives snapshot
 // replacement from SSE updates. Multiple rows may be open at once.
@@ -182,15 +187,15 @@ const { rescanBusy, rescanMsg, rescanFailed, rescan } = useCveRescan()
       <span class="text-right">Avg fix time</span>
     </div>
 
-    <template v-for="group in groups" :key="group.category">
+    <template v-for="group in groups" :key="group.key">
       <!-- Category separator row: plain card surface + secondary label so it
            reads distinctly from the tinted (bg-card-2) column-header band. -->
       <div class="flex items-center gap-2 p-[9px_20px] border-b border-border">
-        <span class="text-[10.5px] font-bold uppercase tracking-[0.06em] text-text-secondary">{{ group.category }}</span>
+        <span class="text-[10.5px] font-bold uppercase tracking-[0.06em] text-text-secondary">{{ group.title }}</span>
         <span class="flex-1 border-t border-border" />
       </div>
 
-      <template v-for="p in group.items" :key="p.project">
+      <template v-for="p in group.rows" :key="p.project">
       <button
         type="button"
         class="w-full text-left p-[11px_20px] border-b border-border grid grid-cols-[1fr_90px_90px_130px_130px] gap-3 items-center"

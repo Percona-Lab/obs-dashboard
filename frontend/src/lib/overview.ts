@@ -3,6 +3,7 @@
 // escalation rule and project accent assignment can't drift between them.
 
 import { isPRProject } from './project'
+import type { Product } from '../types/api'
 
 export const PROJECT_ACCENTS = ['#6E3FF3', '#2A78D4', '#1F9D55', '#E08A00', '#B0203A']
 
@@ -76,4 +77,25 @@ export function formatFixHours(hours: number): string {
   const d = Math.floor(total / 24)
   const h = total % 24
   return h === 0 ? `${d}d` : `${d}d ${h}h`
+}
+
+export interface OverviewSection<T> { key: string; title: string; rows: T[] }
+
+// One section per product in list order (rows whose first segment is the
+// product id), then "Shared and PRs" for `common` and PR rows. Rows of a
+// product that is not in the list are hidden; empty sections are omitted.
+export function groupOverviewProjects<T extends { project: string }>(
+  rows: T[], products: Product[],
+): OverviewSection<T>[] {
+  const sections: OverviewSection<T>[] = products.map(p => ({
+    key: p.id,
+    title: p.label,
+    rows: rows.filter(r => r.project.split(':')[0] === p.id),
+  }))
+  sections.push({
+    key: 'shared',
+    title: 'Shared and PRs',
+    rows: rows.filter(r => r.project === 'common' || isPRProject(r.project)),
+  })
+  return sections.filter(s => s.rows.length > 0)
 }

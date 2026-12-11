@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import type { RebuildBar } from '../composables/useOverviewData'
-import { groupByCategory } from '../lib/overview'
+import { groupOverviewProjects } from '../lib/overview'
+import { useProducts } from '../composables/useProducts'
 
 const props = defineProps<{
   bars: RebuildBar[]
@@ -9,8 +10,12 @@ const props = defineProps<{
   accentOf: (project: string) => string
 }>()
 
-// Devel / Releases / PRs sections; bars stay rebuild-sorted within each.
-const groups = computed(() => groupByCategory(props.bars, b => b.project))
+// Until the product list loads, fall back to the default product so rows show.
+const { products, selected } = useProducts()
+const productList = computed(() => products.value.length > 0 ? products.value : [selected.value])
+
+// One section per product, then shared and PR rows; bars stay rebuild-sorted within each.
+const groups = computed(() => groupOverviewProjects(props.bars, productList.value))
 </script>
 
 <template>
@@ -25,14 +30,14 @@ const groups = computed(() => groupByCategory(props.bars, b => b.project))
     </div>
 
     <div v-else class="flex flex-col gap-3">
-      <template v-for="group in groups" :key="group.category">
+      <template v-for="group in groups" :key="group.key">
         <!-- Category separator -->
         <div class="flex items-center gap-2 mt-1 first:mt-0">
-          <span class="text-[10.5px] font-bold uppercase tracking-[0.06em] text-text-secondary">{{ group.category }}</span>
+          <span class="text-[10.5px] font-bold uppercase tracking-[0.06em] text-text-secondary">{{ group.title }}</span>
           <span class="flex-1 border-t border-border" />
         </div>
         <div
-          v-for="bar in group.items"
+          v-for="bar in group.rows"
           :key="bar.project"
           class="grid grid-cols-[215px_1fr_54px] items-center gap-3.5"
         >

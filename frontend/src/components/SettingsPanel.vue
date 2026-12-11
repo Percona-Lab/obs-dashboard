@@ -4,6 +4,7 @@ import { useAuth } from '../composables/useAuth'
 import { useSettingsUsers } from '../composables/useSettingsUsers'
 import ServiceZone from './ServiceZone.vue'
 import GitHubConnectionCard from './GitHubConnectionCard.vue'
+import ProductsCard from './ProductsCard.vue'
 import ServerLogPanel from './ServerLogPanel.vue'
 
 const { user } = useAuth()
@@ -102,5 +103,6 @@ async function onRemove(email: string) {
       </form>
       <div v-if="addError" data-testid="add-error" class="text-[12.5px] text-fail">{{ addError }}</div>
     </section>
+    <ProductsCard v-if="subTab === 'general'" />
   </div>
 </template>

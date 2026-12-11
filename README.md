@@ -53,6 +53,15 @@ Copy `.env.example` for a pre-filled template.
 file-based config or need to set fields not exposed as env vars (e.g. `obs_root`).
 The file is read on startup; environment variables override any value it contains.
 
+## Products
+
+The dashboard can show several products, one at a time through the switcher in the
+header; Overview covers all of them. The list is managed in **Settings → General →
+Products** by signed-in users: add, edit the label and unit label, reorder (the first
+product is the default) and remove. A fresh database is seeded with `ppg` (PostgreSQL)
+and `tools` (Tool). Removing a product only hides it: its builds and artifacts are
+kept, and adding the same id again brings them back.
+
 ## Authentication
 
 Anyone can view the dashboard. Actions that change state (Rebuild, the
