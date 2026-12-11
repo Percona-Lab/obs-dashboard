@@ -80,7 +80,6 @@ function tagStyle(_id: string, active: boolean): string {
         :keys="availableVersions"
         :model-value="version"
         allow-all
-        :caption="product.unit_label"
         @update:model-value="emit('update:version', $event)"
       />
 

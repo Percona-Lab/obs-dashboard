@@ -23,7 +23,7 @@ describe('useProducts', () => {
     vi.stubGlobal('fetch', fetchFn)
     const { load, products, selectedId, selected, isDefault } = useProducts()
     await load()
-    expect(fetchFn).toHaveBeenCalledWith('/api/products')
+    expect(fetchFn).toHaveBeenCalledWith('/api/products', { signal: expect.any(AbortSignal) })
     expect(products.value).toHaveLength(2)
     expect(selected.value.id).toBe('ppg')
     selectedId.value = 'tools'
@@ -47,5 +47,25 @@ describe('useProducts', () => {
     vi.stubGlobal('fetch', () => json({}, 500))
     await expect(load()).resolves.toBeUndefined()
     expect(products.value).toHaveLength(2)
+  })
+  it('gives up after 5 seconds and keeps the list', async () => {
+    vi.stubGlobal('fetch', () => json({ products: list }))
+    const { load, products } = useProducts()
+    await load()
+    // A request that never answers: it settles only when its signal aborts.
+    const timeout = new AbortController()
+    const timeoutSpy = vi.spyOn(AbortSignal, 'timeout').mockReturnValue(timeout.signal)
+    vi.stubGlobal('fetch', (_url: string, init: RequestInit) => new Promise((_resolve, reject) => {
+      init.signal!.addEventListener('abort', () => reject(init.signal!.reason))
+    }))
+    let settled = false
+    const pending = load().then(() => { settled = true })
+    await Promise.resolve()
+    expect(settled).toBe(false)
+    expect(timeoutSpy).toHaveBeenCalledWith(5000)
+    timeout.abort(new DOMException('timed out', 'TimeoutError'))
+    await expect(pending).resolves.toBeUndefined()
+    expect(products.value).toHaveLength(2)
+    timeoutSpy.mockRestore()
   })
 })

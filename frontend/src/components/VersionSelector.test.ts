@@ -57,3 +57,10 @@ describe('VersionSelector', () => {
     expect(active).toEqual(['16', 'tde'])
   })
 })
+
+describe('VersionSelector caption', () => {
+  it('is the fixed word "Project"', () => {
+    const w = mount(VersionSelector, { props: { keys: KEYS, modelValue: '19' } })
+    expect(w.find('[data-row="version"] span').text()).toBe('Project')
+  })
+})

@@ -52,7 +52,6 @@ const emit = defineEmits<{
         v-if="availableVersions.length > 0"
         :keys="availableVersions"
         :model-value="version"
-        :caption="product.unit_label"
         @update:model-value="emit('update:version', $event)"
       />
 

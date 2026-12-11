@@ -22,13 +22,13 @@ function mountBar(p: Product) {
 beforeEach(() => resetProductsForTests())
 
 describe('ContextBar product scoping', () => {
-  it('shows the unit label of the selected product in the badge and the selector caption', () => {
+  it('shows the unit label of the selected product in the badge and a fixed selector caption', () => {
     const { products, selectedId } = useProducts()
     products.value = [ppg, tools]
     selectedId.value = 'tools'
     const w = mountBar(tools)
     expect(w.find('[data-testid="unit-badge"]').text()).toBe('Tool')
-    expect(w.find('[data-row="version"] span').text()).toBe('Tool')
+    expect(w.find('[data-row="version"] span').text()).toBe('Project')
   })
 
   it('shows PostgreSQL for the default product', () => {

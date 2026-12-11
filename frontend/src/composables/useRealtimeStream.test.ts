@@ -37,7 +37,7 @@ describe('useRealtimeStream products_changed', () => {
     respond([ppg])
     FakeES.last!.onmessage!({ data: '{"type":"products_changed","data":null}' })
     await flushPromises()
-    expect(fetch).toHaveBeenCalledWith('/api/products')
+    expect(fetch).toHaveBeenCalledWith('/api/products', { signal: expect.any(AbortSignal) })
     expect(products.value.map(p => p.id)).toEqual(['ppg'])
     expect(selected.value.id).toBe('ppg')
     w.unmount()
