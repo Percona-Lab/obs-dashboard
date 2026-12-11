@@ -139,7 +139,7 @@ func NewRouter(db *sql.DB, h *hub.Hub, fleet *obs.Fleet, products ProductRegistr
 			r.Get("/api/release/github", releaseGitHubHandler(ghc))
 		}
 		if rel != nil {
-			mountRelease(r, rel, authSvc.CheckOrigin)
+			mountRelease(r, rel, products, authSvc.CheckOrigin)
 		}
 	})
 

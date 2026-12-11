@@ -60,7 +60,7 @@ describe('ReleasePanel', () => {
   })
 
   it('says so when the first load of the releases fails', async () => {
-    vi.stubGlobal('fetch', vi.fn((url: string) => Promise.resolve(url.endsWith('/releases') ? new Response('github request failed', { status: 502 }) : json(url.includes('/history') ? { rows: [], more: false } : { units: [] }))))
+    vi.stubGlobal('fetch', vi.fn((url: string) => Promise.resolve(url.includes('/releases?') ? new Response('github request failed', { status: 502 }) : json(url.includes('/history') ? { rows: [], more: false } : { units: [] }))))
     const w = mount(ReleasePanel)
     await useRelease().refresh()
     await flushPromises()

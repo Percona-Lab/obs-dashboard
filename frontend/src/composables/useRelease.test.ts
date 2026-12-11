@@ -3,12 +3,13 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { ref, nextTick } from 'vue'
 import { useRelease, resetReleaseForTests } from './useRelease'
 import { resetAuthForTests } from './useAuth'
+import { useProducts, resetProductsForTests } from './useProducts'
 import { getDraft, hasDrafts, resetDraftsForTests, setDraft } from './useChangelogDrafts'
 
 const snap = { releases: [], stale: false, error: '', refreshed_at: '2026-11-11T00:00:00Z' }
 const json = (b: unknown, status = 200) => new Response(JSON.stringify(b), { status })
 
-beforeEach(() => { vi.useFakeTimers(); resetAuthForTests(); resetReleaseForTests(); resetDraftsForTests() })
+beforeEach(() => { vi.useFakeTimers(); resetProductsForTests(); resetAuthForTests(); resetReleaseForTests(); resetDraftsForTests() })
 afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals() })
 
 describe('useRelease', () => {
@@ -16,7 +17,7 @@ describe('useRelease', () => {
     const f = vi.fn(() => Promise.resolve(json(snap)))
     vi.stubGlobal('fetch', f)
     const active = ref(true)
-    const releaseGets = () => (f.mock.calls as unknown as [string, RequestInit?][]).filter(c => c[0] === '/api/release/releases').length
+    const releaseGets = () => (f.mock.calls as unknown as [string, RequestInit?][]).filter(c => c[0] === '/api/release/releases?product=ppg').length
     useRelease().start(active)
     await vi.advanceTimersByTimeAsync(0)
     expect(releaseGets()).toBe(1)
@@ -32,7 +33,7 @@ describe('useRelease', () => {
     const f = vi.fn(() => Promise.resolve(json(snap)))
     vi.stubGlobal('fetch', f)
     const active = ref(true)
-    const freezeGets = () => (f.mock.calls as unknown as [string, RequestInit?][]).filter(c => c[0] === '/api/release/freeze').length
+    const freezeGets = () => (f.mock.calls as unknown as [string, RequestInit?][]).filter(c => c[0] === '/api/release/freeze?product=ppg').length
     useRelease().start(active)
     await vi.advanceTimersByTimeAsync(0)
     expect(freezeGets()).toBe(1)
@@ -54,7 +55,7 @@ describe('useRelease', () => {
     vis.mockReturnValue('visible')
     document.dispatchEvent(new Event('visibilitychange'))
     await vi.advanceTimersByTimeAsync(0)
-    expect((f.mock.calls as unknown as [string][]).filter(c => c[0] === '/api/release/releases')).toHaveLength(1)
+    expect((f.mock.calls as unknown as [string][]).filter(c => c[0] === '/api/release/releases?product=ppg')).toHaveLength(1)
     vis.mockRestore()
   })
 
@@ -201,7 +202,7 @@ describe('useRelease', () => {
     const calls = f.mock.calls as unknown as [string, RequestInit?][]
     expect(calls[0][0]).toBe('/api/release/releases/r1/release')
     expect(JSON.parse(calls[0][1]!.body as string)).toEqual({ head: 'abc', confirm_failed: true })
-    expect(calls[1][0]).toBe('/api/release/releases')
+    expect(calls[1][0]).toBe('/api/release/releases?product=ppg')
   })
 
   it('act surfaces other failure text and succeeds on 204', async () => {
@@ -244,7 +245,35 @@ describe('useRelease', () => {
   it('loadHistory returns rows', async () => {
     vi.stubGlobal('fetch', vi.fn(() => Promise.resolve(json({ rows: [{ tag: 't' }], more: true }))))
     expect(await useRelease().loadHistory(2)).toEqual({ rows: [{ tag: 't' }], more: true })
-    expect((fetch as unknown as ReturnType<typeof vi.fn>).mock.calls[0][0]).toBe('/api/release/history?page=2')
+    expect((fetch as unknown as ReturnType<typeof vi.fn>).mock.calls[0][0]).toBe('/api/release/history?page=2&product=ppg')
+  })
+
+  it('sends the selected product on the four reads and refetches on change', async () => {
+    const f = vi.fn((url: string) => Promise.resolve(json(url.includes('/units') ? { units: [] } : url.includes('/freeze') ? { units: [] } : snap)))
+    vi.stubGlobal('fetch', f)
+    const urls = () => (f.mock.calls as unknown as [string][]).map(c => c[0])
+    const { selectedId, products } = useProducts()
+    products.value = [
+      { id: 'ppg', label: 'PPG', unit_label: 'PostgreSQL', tiers: [] },
+      { id: 'tools', label: 'Tools', unit_label: 'Tool', tiers: [] },
+    ]
+    selectedId.value = 'tools'
+    const rel = useRelease()
+    rel.start(ref(true))
+    await vi.advanceTimersByTimeAsync(0)
+    await rel.loadUnits()
+    await rel.loadHistory(1)
+    expect(urls()).toEqual(expect.arrayContaining([
+      '/api/release/releases?product=tools', '/api/release/freeze?product=tools',
+      '/api/release/units?product=tools', '/api/release/history?page=1&product=tools',
+    ]))
+    f.mockClear()
+    selectedId.value = 'ppg'
+    await nextTick()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(urls()).toEqual(expect.arrayContaining([
+      '/api/release/releases?product=ppg', '/api/release/freeze?product=ppg', '/api/release/units?product=ppg',
+    ]))
   })
 
   // A fetch mock whose GET /releases calls stay pending until resolved by the test.
@@ -252,12 +281,12 @@ describe('useRelease', () => {
     const gets: ((s: unknown) => void)[] = []
     const f = vi.fn((url: string, init?: RequestInit) => {
       if (init?.method === 'POST') return Promise.resolve(json({ id: 'r9' }, 201))
-      if (url === '/api/release/freeze') return Promise.resolve(json({ units: [] }))
+      if (url === '/api/release/freeze?product=ppg') return Promise.resolve(json({ units: [] }))
       return new Promise<Response>(res => { gets.push(s => res(json(s))) })
     })
     vi.stubGlobal('fetch', f)
     const getCount = () => (f.mock.calls as unknown as [string, RequestInit?][])
-      .filter(c => c[0] === '/api/release/releases' && !c[1]?.method).length
+      .filter(c => c[0] === '/api/release/releases?product=ppg' && !c[1]?.method).length
     return { gets, getCount }
   }
   const snapA = { ...snap, error: 'A' }
@@ -396,7 +425,7 @@ describe('useRelease', () => {
     const post = calls.find(c => c[1]?.method === 'POST')!
     expect(post[0]).toBe('/api/release/freeze')
     expect(JSON.parse(post[1]!.body as string)).toEqual({ action: 'freeze', units: ['ppg:staging:18'] })
-    expect(calls.some(c => c[0] === '/api/release/freeze' && !c[1]?.method)).toBe(true)
+    expect(calls.some(c => c[0] === '/api/release/freeze?product=ppg' && !c[1]?.method)).toBe(true)
     expect(r.freeze.value).toEqual(freezeBody.units)
     expect(r.busy.value).toBe(false)
   })
