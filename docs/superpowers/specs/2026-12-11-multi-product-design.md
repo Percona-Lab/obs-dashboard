@@ -83,7 +83,7 @@ A product has three fields:
 |---|---|---|
 | `id` | `tools` | first segment of the project name; cannot be changed later |
 | `label` | `Tools` | switcher and context labels |
-| `unit_label` | `Tool` | group titles ("PostgreSQL 18") and the selector caption |
+| `unit_label` | `Tool` | group titles ("PostgreSQL 18") and the context bar badge |
 
 - The list is stored in SQLite, in order. It is the only source: there is
   no `products:` key in `config.yaml`. *(my call: one place to look)*
@@ -195,7 +195,7 @@ context to Staging, the unit selection, the QA unit.
   `PR:<pr>:<product>:<tier>:<unit>`. The unit no longer has to be numeric. A
   PR that touches two products shows in each with its own projects.
 - **Unit selector**: `lib/versions.ts` already sorts numeric keys first and
-  names after. It is kept; only the caption comes from `unit_label`.
+  names after. It is kept; its caption is the fixed word "Project" for every product (Ricardo, 2026-12-11).
   Absorbed subprojects stay `containers` and `tarballs` for every product.
 - **Shared trees**: `<product>:common` and the root `common` show in the
   devel and staging contexts of the product, as today for PPG. Root `common`
