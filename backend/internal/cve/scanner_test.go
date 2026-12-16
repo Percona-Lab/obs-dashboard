@@ -520,3 +520,31 @@ func TestScanSkipsGrypeWhenContextCancelled(t *testing.T) {
 		}
 	}
 }
+
+// The registry image name can differ from the OBS package name (e.g. package
+// "…-upgrade-18" publishes image "…-upgrade"); the ref must use the image name.
+func TestScanPackageUsesImageName(t *testing.T) {
+	db, err := store.Open(":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+
+	var ref string
+	s := cve.NewScanner(db, hub.New(), 1, cve.WithExecFn(func(ctx context.Context, name string, args ...string) ([]byte, error) {
+		if name == "grype" {
+			return []byte(grypeEmptyJSON), nil
+		}
+		ref = args[len(args)-1]
+		return []byte(trivyCleanJSON), nil
+	}))
+	s.ScanNow(context.Background(), cve.ScanRequest{
+		Project: "isv:percona:ppg:staging:common:upgrade:containers", Package: "pg-upgrade-18",
+		Image: "pg-upgrade", PrimaryTag: "18.7",
+		Targets: []model.Target{{Repo: "ubi9", Arch: "x86_64", State: "succeeded"}},
+	})
+	want := "registry.opensuse.org/isv/percona/ppg/staging/common/upgrade/containers/ubi9/pg-upgrade:18.7"
+	if ref != want {
+		t.Fatalf("image ref = %q, want %q", ref, want)
+	}
+}

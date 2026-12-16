@@ -50,6 +50,7 @@ function mergePackage(prev: Package, next: Package): Package {
     is_container: next.is_container ?? prev.is_container,
     version: next.version || prev.version,
     container_tags: next.container_tags?.length ? next.container_tags : prev.container_tags,
+    container_image: next.container_image || prev.container_image,
     trigger: next.trigger ?? prev.trigger,
     state_changed_at: next.state_changed_at ?? prev.state_changed_at,
     targets: next.targets.map(t => mergeTarget(previousTargets.get(`${t.repo}/${t.arch}`), t)),

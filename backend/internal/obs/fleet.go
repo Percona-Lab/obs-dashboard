@@ -489,14 +489,14 @@ func (f *Fleet) PackageContainerInfoFilename(ctx context.Context, project, repo,
 	return s, err
 }
 
-func (f *Fleet) PackageContainerTags(ctx context.Context, project, repo, arch, pkg, filename string) ([]string, error) {
+func (f *Fleet) PackageContainerTags(ctx context.Context, project, repo, arch, pkg, filename string) (string, []string, error) {
 	in, err := f.ownerFor(ctx, project, repo, pkg)
 	if err != nil {
-		return nil, err
+		return "", nil, err
 	}
-	tags, err := in.Client.PackageContainerTags(ctx, in.ToInstance(project), repo, arch, pkg, filename)
+	image, tags, err := in.Client.PackageContainerTags(ctx, in.ToInstance(project), repo, arch, pkg, filename)
 	in.observe(err)
-	return tags, err
+	return image, tags, err
 }
 
 func (f *Fleet) PackageBinaries(ctx context.Context, project, repo, arch, pkg string) ([]string, error) {

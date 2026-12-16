@@ -16,6 +16,10 @@ new variable or setting belongs under `### Added` or `### Changed`.
 
 ## [Unreleased]
 
+### Fixed
+
+- CVE scans no longer fail for containers whose registry image name differs from the OBS package name, such as `percona-distribution-postgresql-upgrade-18`, which publishes the image `percona-distribution-postgresql-upgrade`. The image name is now read from the build's `.containerinfo` instead of assumed to be the package name. The `docker pull` commands in the Artifacts and Release tabs use it too.
+
 ## [0.5.0] - 2026-12-11
 
 ### Added

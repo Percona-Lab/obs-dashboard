@@ -525,6 +525,9 @@ func TestContainerTagsTask(t *testing.T) {
 	if pkg.ContainerTags[1] != "18.4-1" {
 		t.Errorf("expected ContainerTags[1] %q, got %q", "18.4-1", pkg.ContainerTags[1])
 	}
+	if pkg.ContainerImage != "percona-distribution-postgresql" {
+		t.Errorf("expected ContainerImage %q, got %q", "percona-distribution-postgresql", pkg.ContainerImage)
+	}
 }
 
 func TestContainerTagsTaskSkipsNonContainers(t *testing.T) {
@@ -819,11 +822,12 @@ func TestContainerTagsTaskSkipsWhenStable(t *testing.T) {
 	c := obs.SingleFleet(obs.NewClient(ts.URL, "u", "p"), "isv:percona")
 	pkg := &model.Package{
 		Project: "isv:percona:ppg:17:containers", Name: "percona-distribution-postgresql",
-		IsContainer:   boolPtr(true),
-		ContainerTags: []string{"18.4-1-1.7", "18.4-1"},
-		TargetsStable: true,
-		Targets:       []model.Target{{Repo: "images", Arch: "x86_64", State: "succeeded"}},
-		UpdatedAt:     time.Now().UTC(),
+		IsContainer:    boolPtr(true),
+		ContainerTags:  []string{"18.4-1-1.7", "18.4-1"},
+		ContainerImage: "percona-distribution-postgresql",
+		TargetsStable:  true,
+		Targets:        []model.Target{{Repo: "images", Arch: "x86_64", State: "succeeded"}},
+		UpdatedAt:      time.Now().UTC(),
 	}
 	if err := (obs.ContainerTagsTask{}).Run(context.Background(), c, pkg, nil); err != nil {
 		t.Fatal(err)

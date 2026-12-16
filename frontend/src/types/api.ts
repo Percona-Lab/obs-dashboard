@@ -93,6 +93,7 @@ export interface Package {
   updated_at: string // ISO 8601
   state_changed_at?: string // ISO 8601; absent when NULL
   container_tags?: string[]
+  container_image?: string // registry image name; absent = same as name
   cve_scans?: CveScan[]
 }
 

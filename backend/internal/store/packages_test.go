@@ -606,14 +606,15 @@ func TestContainerTagsRoundtrip(t *testing.T) {
 
 	now := time.Now().UTC().Truncate(time.Second)
 	p := &model.Package{
-		Project:       "ppg:17:containers:ubi9",
-		Name:          "percona-distribution-postgresql",
-		RollupState:   model.RollupSucceeded,
-		IsContainer:   boolPtr(true),
-		Version:       "17.4-1-1.7",
-		ContainerTags: []string{"17.4-1-1.7", "17.4-1", "17"},
-		Targets:       []model.Target{{Repo: "images", Arch: "x86_64", State: "succeeded"}},
-		UpdatedAt:     now,
+		Project:        "ppg:17:containers:ubi9",
+		Name:           "percona-distribution-postgresql",
+		RollupState:    model.RollupSucceeded,
+		IsContainer:    boolPtr(true),
+		Version:        "17.4-1-1.7",
+		ContainerTags:  []string{"17.4-1-1.7", "17.4-1", "17"},
+		ContainerImage: "percona-distribution-postgresql",
+		Targets:        []model.Target{{Repo: "images", Arch: "x86_64", State: "succeeded"}},
+		UpdatedAt:      now,
 	}
 	if err := UpsertPackageState(db, p, now); err != nil {
 		t.Fatal(err)
@@ -627,6 +628,9 @@ func TestContainerTagsRoundtrip(t *testing.T) {
 		t.Fatalf("expected 1 package, got %d", len(pkgs))
 	}
 	got := pkgs[0]
+	if got.ContainerImage != "percona-distribution-postgresql" {
+		t.Errorf("ContainerImage: want %q, got %q", "percona-distribution-postgresql", got.ContainerImage)
+	}
 	if len(got.ContainerTags) != 3 {
 		t.Fatalf("ContainerTags: want 3, got %d: %v", len(got.ContainerTags), got.ContainerTags)
 	}

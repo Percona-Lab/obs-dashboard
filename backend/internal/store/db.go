@@ -25,6 +25,7 @@ CREATE TABLE IF NOT EXISTS packages (
     is_container   INTEGER,
     version        TEXT NOT NULL DEFAULT '',
     container_tags TEXT NOT NULL DEFAULT '[]',
+    container_image TEXT NOT NULL DEFAULT '',
     tags           TEXT NOT NULL DEFAULT '[]',
     is_release     INTEGER NOT NULL DEFAULT 0,
     settled        INTEGER NOT NULL DEFAULT 0,
@@ -228,6 +229,7 @@ func Open(path string) (*sql.DB, error) {
 	db.Exec(`ALTER TABLE cve_scans ADD COLUMN cve_since DATETIME`)
 	db.Exec(`ALTER TABLE cve_scans ADD COLUMN clean_since DATETIME`)
 	db.Exec(`ALTER TABLE packages ADD COLUMN settled INTEGER NOT NULL DEFAULT 0`)
+	db.Exec(`ALTER TABLE packages ADD COLUMN container_image TEXT NOT NULL DEFAULT ''`)
 	db.Exec(`ALTER TABLE events ADD COLUMN instance TEXT`)
 
 	// cve_scans/cve_periods gained a repo dimension in the primary key.
@@ -384,6 +386,7 @@ func migrateIsContainerNullable(db *sql.DB) error {
 			tags             TEXT NOT NULL DEFAULT '[]',
 			is_release       INTEGER NOT NULL DEFAULT 0,
 			settled          INTEGER NOT NULL DEFAULT 0,
+			container_image  TEXT NOT NULL DEFAULT '',
 			PRIMARY KEY (project, name)
 		)`,
 		`INSERT INTO packages_new
@@ -395,7 +398,8 @@ func migrateIsContainerNullable(db *sql.DB) error {
 			       container_tags,
 			       tags,
 			       is_release,
-			       settled
+			       settled,
+			       container_image
 			FROM packages`,
 		`DROP TABLE packages`,
 		`ALTER TABLE packages_new RENAME TO packages`,

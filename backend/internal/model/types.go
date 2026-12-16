@@ -107,22 +107,25 @@ type Trigger struct {
 }
 
 type Package struct {
-	Project        string      `json:"project"`
-	Name           string      `json:"name"`
-	Tags           []string    `json:"tags,omitempty"`
-	IsRelease      bool        `json:"is_release,omitempty"`
-	RollupState    RollupState `json:"rollup_state"`
-	OKTargets      int         `json:"ok_targets"`
-	TotalTargets   int         `json:"total_targets"`
-	IsContainer    *bool       `json:"is_container,omitempty"`
-	Version        string      `json:"version,omitempty"`
-	ContainerTags  []string    `json:"container_tags,omitempty"`
-	Trigger        *Trigger    `json:"trigger,omitempty"`
-	Targets        []Target    `json:"targets"`
-	UpdatedAt      time.Time   `json:"updated_at"`
-	StateChangedAt *time.Time  `json:"state_changed_at,omitempty"`
-	CveScans       []CveScan   `json:"cve_scans,omitempty"`
-	Settled        bool        `json:"settled,omitempty"`
+	Project       string      `json:"project"`
+	Name          string      `json:"name"`
+	Tags          []string    `json:"tags,omitempty"`
+	IsRelease     bool        `json:"is_release,omitempty"`
+	RollupState   RollupState `json:"rollup_state"`
+	OKTargets     int         `json:"ok_targets"`
+	TotalTargets  int         `json:"total_targets"`
+	IsContainer   *bool       `json:"is_container,omitempty"`
+	Version       string      `json:"version,omitempty"`
+	ContainerTags []string    `json:"container_tags,omitempty"`
+	// ContainerImage is the registry image name, which can differ from the
+	// OBS package name. Empty until the .containerinfo has been read.
+	ContainerImage string     `json:"container_image,omitempty"`
+	Trigger        *Trigger   `json:"trigger,omitempty"`
+	Targets        []Target   `json:"targets"`
+	UpdatedAt      time.Time  `json:"updated_at"`
+	StateChangedAt *time.Time `json:"state_changed_at,omitempty"`
+	CveScans       []CveScan  `json:"cve_scans,omitempty"`
+	Settled        bool       `json:"settled,omitempty"`
 	// TargetsStable is set by BuildStateTask each worker pass: true only when
 	// the previous pass had the same target set with identical states.
 	// In-memory only (json:"-"); the zero value (false) on any cold-start path
