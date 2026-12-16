@@ -427,10 +427,13 @@ func TestPackageContainerTags(t *testing.T) {
 	defer srv.Close()
 
 	c := NewClient(srv.URL, "u", "p")
-	tags, err := c.PackageContainerTags(context.Background(),
+	image, tags, err := c.PackageContainerTags(context.Background(),
 		"proj", "images", "x86_64", "pkg", "pkg.containerinfo")
 	if err != nil {
 		t.Fatal(err)
+	}
+	if image != "percona-distribution-postgresql" {
+		t.Errorf("expected image %q, got %q", "percona-distribution-postgresql", image)
 	}
 	if len(tags) != 4 {
 		t.Fatalf("expected 4 tags, got %d: %v", len(tags), tags)
@@ -447,7 +450,7 @@ func TestPackageContainerTagsEmpty(t *testing.T) {
 	defer srv.Close()
 
 	c := NewClient(srv.URL, "u", "p")
-	tags, err := c.PackageContainerTags(context.Background(), "proj", "repo", "arch", "pkg", "file.containerinfo")
+	_, tags, err := c.PackageContainerTags(context.Background(), "proj", "repo", "arch", "pkg", "file.containerinfo")
 	if err != nil {
 		t.Fatal(err)
 	}

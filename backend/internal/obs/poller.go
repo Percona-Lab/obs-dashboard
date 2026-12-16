@@ -318,6 +318,9 @@ func preservePackageEnrichment(prev, next *model.Package) {
 	if len(next.ContainerTags) == 0 {
 		next.ContainerTags = prev.ContainerTags
 	}
+	if next.ContainerImage == "" {
+		next.ContainerImage = prev.ContainerImage
+	}
 	if next.Trigger == nil {
 		next.Trigger = prev.Trigger
 	}

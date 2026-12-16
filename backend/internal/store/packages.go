@@ -82,8 +82,8 @@ func UpsertPackageState(db *sql.DB, p *model.Package, now time.Time) error {
 		INSERT INTO packages
 			(project, name, rollup_state, ok_targets, total_targets,
 			 trigger_what, trigger_kind, trigger_at, targets_json, updated_at,
-			 state_changed_at, is_container, version, container_tags, tags, is_release, settled)
-		VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+			 state_changed_at, is_container, version, container_tags, container_image, tags, is_release, settled)
+		VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
 		ON CONFLICT(project, name) DO UPDATE SET
 			rollup_state=excluded.rollup_state,
 			ok_targets=excluded.ok_targets,
@@ -97,6 +97,7 @@ func UpsertPackageState(db *sql.DB, p *model.Package, now time.Time) error {
 			                   THEN excluded.is_container ELSE is_container END,
 			version=excluded.version,
 			container_tags=excluded.container_tags,
+			container_image=excluded.container_image,
 			tags=CASE WHEN excluded.tags != '[]' THEN excluded.tags ELSE tags END,
 			is_release=CASE WHEN excluded.is_release != 0 THEN 1 ELSE is_release END,
 			settled=excluded.settled,
@@ -109,7 +110,7 @@ func UpsertPackageState(db *sql.DB, p *model.Package, now time.Time) error {
 		p.OKTargets, p.TotalTargets,
 		trigWhat, trigKind, trigAt,
 		string(targetsJSON), p.UpdatedAt, now,
-		isContainerVal, p.Version, string(containerTagsJSON),
+		isContainerVal, p.Version, string(containerTagsJSON), p.ContainerImage,
 		string(tagsJSON), isReleaseVal, settledVal,
 	)
 	if err != nil {
@@ -232,13 +233,13 @@ func DeletePackage(db *sql.DB, project, name string) error {
 
 const packageSelectCols = ` project, name, rollup_state, ok_targets, total_targets,
 	trigger_what, trigger_kind, trigger_at, targets_json, updated_at,
-	state_changed_at, is_container, version, container_tags, tags, is_release, settled`
+	state_changed_at, is_container, version, container_tags, container_image, tags, is_release, settled`
 
 // scanPackages is a helper that extracts the scan loop pattern used by multiple query functions.
 // It expects rows to have been created with the standard package column order defined
 // in packageSelectCols: project, name, rollup_state, ok_targets, total_targets,
 // trigger_what, trigger_kind, trigger_at, targets_json, updated_at, state_changed_at,
-// is_container, version, container_tags, tags, is_release, settled.
+// is_container, version, container_tags, container_image, tags, is_release, settled.
 func scanPackages(db *sql.DB, rows *sql.Rows) ([]*model.Package, error) {
 	pkgs := make([]*model.Package, 0)
 	for rows.Next() {
@@ -258,7 +259,7 @@ func scanPackages(db *sql.DB, rows *sql.Rows) ([]*model.Package, error) {
 			&trigWhat, &trigKind, &trigAt,
 			&targetsJSON, &p.UpdatedAt,
 			&stateChangedAt, &isContainerNull, &p.Version,
-			&containerTagsJSON, &tagsJSON, &isRelease, &settled,
+			&containerTagsJSON, &p.ContainerImage, &tagsJSON, &isRelease, &settled,
 		); err != nil {
 			return nil, err
 		}

@@ -181,13 +181,7 @@ func (p *Pool) ProcessOnce(ctx context.Context, pkg *model.Package, env *obs.Env
 		pkg.RollupState == model.RollupPublished &&
 		(prevRollupState != model.RollupPublished || tagsChanged) &&
 		len(pkg.ContainerTags) > 0 {
-		p.scanner.Enqueue(cve.ScanRequest{
-			Project:    pkg.Project,
-			Package:    pkg.Name,
-			Tags:       pkg.Tags,
-			PrimaryTag: pkg.ContainerTags[len(pkg.ContainerTags)-1],
-			Targets:    cve.SucceededTargets(pkg.Targets),
-		})
+		p.scanner.Enqueue(cve.RequestFor(pkg))
 	}
 
 	// Remove from the working set when there is nothing left to poll for:

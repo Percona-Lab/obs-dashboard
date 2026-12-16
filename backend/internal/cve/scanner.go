@@ -31,8 +31,10 @@ var obsToDockerPlatform = map[string]string{
 
 // ScanRequest carries the parameters for a single container image CVE scan.
 type ScanRequest struct {
-	Project    string
-	Package    string
+	Project string
+	Package string
+	// Image is the registry image name; empty means it equals Package.
+	Image      string
 	Tags       []string
 	PrimaryTag string
 	Targets    []model.Target
@@ -205,7 +207,7 @@ func (s *Scanner) rescanImages(imgs []store.VulnerableImage, what string) (int, 
 		if pkg == nil || pkg.RollupState != model.RollupPublished || pkg.IsContainer == nil || !*pkg.IsContainer {
 			continue
 		}
-		req := packageToRequest(pkg)
+		req := RequestFor(pkg)
 		var targets []model.Target
 		scanned := map[string]bool{}
 		for _, t := range req.Targets {
@@ -278,7 +280,11 @@ func (s *Scanner) scanPackage(ctx context.Context, req ScanRequest) {
 			continue
 		}
 
-		imageRef := s.urls.ImageBase(target.Instance, req.Project, target.Repo, req.Package) + ":" + req.PrimaryTag
+		image := req.Image
+		if image == "" {
+			image = req.Package
+		}
+		imageRef := s.urls.ImageBase(target.Instance, req.Project, target.Repo, image) + ":" + req.PrimaryTag
 		obsURL := s.urls.PackageURL(target.Instance, req.Project, req.Package)
 		s.appendEvent(&model.Event{
 			ID:       "evt_" + ulid.Make().String(),

@@ -372,14 +372,14 @@ func (t VersionTask) Run(ctx context.Context, client *Fleet, pkg *model.Package,
 // ContainerTagsTask fetches all image tags (e.g. ["18.4-1-1.7", "18.4-1"])
 // from the .containerinfo binary artifact. Skipped for non-container packages
 // and packages with no targets. Sets pkg.Version to the first tag and
-// pkg.ContainerTags to the full list.
+// pkg.ContainerTags to the full list, and pkg.ContainerImage to the image name.
 type ContainerTagsTask struct{}
 
 func (t ContainerTagsTask) Run(ctx context.Context, client *Fleet, pkg *model.Package, env *Env) error {
 	if pkg.IsContainer == nil || !*pkg.IsContainer {
 		return nil
 	}
-	if len(pkg.ContainerTags) > 0 && pkg.TargetsStable {
+	if len(pkg.ContainerTags) > 0 && pkg.ContainerImage != "" && pkg.TargetsStable {
 		// Image tags only change when a new build lands (same invariant as
 		// versrel). The release chain has no BuildStateTask so TargetsStable is
 		// never set there — release containers keep fetching, same as today.
@@ -422,7 +422,7 @@ func (t ContainerTagsTask) Run(ctx context.Context, client *Fleet, pkg *model.Pa
 	if filename == "" {
 		return nil
 	}
-	tags, err := client.PackageContainerTags(ctx, pkg.Project, target.Repo, target.Arch, pkg.Name, filename)
+	image, tags, err := client.PackageContainerTags(ctx, pkg.Project, target.Repo, target.Arch, pkg.Name, filename)
 	if err != nil {
 		slog.Warn("obs: container tags", "pkg", pkg.Name, "err", err)
 		return nil
@@ -434,6 +434,7 @@ func (t ContainerTagsTask) Run(ctx context.Context, client *Fleet, pkg *model.Pa
 		pkg.Version = tags[0]
 	}
 	pkg.ContainerTags = tags
+	pkg.ContainerImage = image
 	// Promote release containers to published once their tags are confirmed.
 	// OBS marks release builds as "disabled" (builds are frozen after release),
 	// so they never naturally transition to "published" via the poller.

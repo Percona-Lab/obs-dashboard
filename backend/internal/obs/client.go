@@ -975,17 +975,18 @@ func (c *Client) PackageContainerInfoFilename(ctx context.Context, project, repo
 	return "", nil
 }
 
-// PackageContainerTags fetches a .containerinfo JSON file and returns all tags
-// with the "imagename:" prefix stripped (everything up to and including the last
-// ":"), e.g. ["18.4-1-1.7", "18.4-1"]. Returns nil if tags is empty.
-func (c *Client) PackageContainerTags(ctx context.Context, project, repo, arch, pkg, filename string) ([]string, error) {
+// PackageContainerTags fetches a .containerinfo JSON file and returns the image
+// name and all tags, split at the last ":" of each "imagename:tag" entry, e.g.
+// "percona-distribution-postgresql", ["18.4-1-1.7", "18.4-1"]. The image name
+// can differ from the OBS package name. Returns nil tags if tags is empty.
+func (c *Client) PackageContainerTags(ctx context.Context, project, repo, arch, pkg, filename string) (string, []string, error) {
 	path := fmt.Sprintf("/build/%s/%s/%s/%s/%s",
 		url.PathEscape(project), url.PathEscape(repo),
 		url.PathEscape(arch), url.PathEscape(pkg),
 		url.PathEscape(filename))
 	resp, err := c.getFile(ctx, "container_tags", path)
 	if err != nil {
-		return nil, err
+		return "", nil, err
 	}
 	defer resp.Body.Close()
 
@@ -994,23 +995,27 @@ func (c *Client) PackageContainerTags(ctx context.Context, project, repo, arch, 
 	}
 	body, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
 	if err != nil {
-		return nil, err
+		return "", nil, err
 	}
 	if err := json.Unmarshal(body, &info); err != nil {
-		return nil, fmt.Errorf("parse containerinfo: %w", err)
+		return "", nil, fmt.Errorf("parse containerinfo: %w", err)
 	}
 	if len(info.Tags) == 0 {
-		return nil, nil
+		return "", nil, nil
 	}
+	image := ""
 	tags := make([]string, 0, len(info.Tags))
 	for _, raw := range info.Tags {
 		tag := raw
 		if idx := strings.LastIndex(raw, ":"); idx >= 0 {
 			tag = raw[idx+1:]
+			if image == "" {
+				image = raw[:idx]
+			}
 		}
 		tags = append(tags, tag)
 	}
-	return tags, nil
+	return image, tags, nil
 }
 
 // stripEpoch removes the "N:" epoch prefix from an EVR string if present.

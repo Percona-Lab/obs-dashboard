@@ -196,7 +196,7 @@ export function useArtifacts(
         return effectiveRepos.map(repo => {
           const baseOs = deriveBaseOs(pkg.project, repo)
           const inst = instanceFor(targets.find(t => t.repo === repo)?.instance)
-          const registry = registryRef(inst, pkg.project, repo, pkg.name)
+          const registry = registryRef(inst, pkg.project, repo, pkg.container_image || pkg.name)
           const pullCmd = pullTag
             ? `docker pull ${registry}:${pullTag}`
             : `docker pull ${registry}`

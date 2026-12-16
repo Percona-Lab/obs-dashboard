@@ -357,8 +357,12 @@ func buildReleaseContainerArtifacts(ctx context.Context, client *obs.Fleet, bina
 			artifact.MTime = binary.MTime
 			artifact.BuiltAt = binary.BuiltAt.Format(time.RFC3339)
 		}
-		tags, err := client.PackageContainerTags(ctx, binary.Project, binary.Repo, binary.Arch, binary.Package, binary.Filename)
+		image, tags, err := client.PackageContainerTags(ctx, binary.Project, binary.Repo, binary.Arch, binary.Package, binary.Filename)
 		if err == nil {
+			if image != "" {
+				// The registry image name can differ from the OBS package name.
+				artifact.Registry = client.InstanceOrDefault(binary.Instance).ImageBase(binary.Project, binary.Repo, image)
+			}
 			for _, tag := range tags {
 				if !seenTags[key][tag] {
 					seenTags[key][tag] = true

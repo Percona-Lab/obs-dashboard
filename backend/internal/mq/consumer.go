@@ -354,18 +354,19 @@ func (c *Consumer) mergePackageTarget(m mqMessage, newState model.RollupState) *
 	}
 
 	return &model.Package{
-		Project:       m.Project,
-		Name:          m.Package,
-		Tags:          packageTags(m.Project, existingPkg, c.products),
-		RollupState:   worst,
-		OKTargets:     okCount,
-		TotalTargets:  len(targets),
-		IsContainer:   existingContainer(existingPkg),
-		Version:       existingVersion(existingPkg),
-		ContainerTags: existingContainerTags(existingPkg),
-		Trigger:       trigger,
-		Targets:       targets,
-		UpdatedAt:     time.Now().UTC(),
+		Project:        m.Project,
+		Name:           m.Package,
+		Tags:           packageTags(m.Project, existingPkg, c.products),
+		RollupState:    worst,
+		OKTargets:      okCount,
+		TotalTargets:   len(targets),
+		IsContainer:    existingContainer(existingPkg),
+		Version:        existingVersion(existingPkg),
+		ContainerTags:  existingContainerTags(existingPkg),
+		ContainerImage: existingContainerImage(existingPkg),
+		Trigger:        trigger,
+		Targets:        targets,
+		UpdatedAt:      time.Now().UTC(),
 	}
 }
 
@@ -405,6 +406,13 @@ func existingContainerTags(existing *model.Package) []string {
 		return nil
 	}
 	return existing.ContainerTags
+}
+
+func existingContainerImage(existing *model.Package) string {
+	if existing == nil {
+		return ""
+	}
+	return existing.ContainerImage
 }
 
 // deleteProjectShare removes this instance's share of project. When no

@@ -58,7 +58,7 @@ func (n *NightlyScheduler) enqueueUnscanned(ctx context.Context) {
 		if len(scans) > 0 {
 			continue
 		}
-		n.scanner.Enqueue(packageToRequest(pkg))
+		n.scanner.Enqueue(RequestFor(pkg))
 		queued++
 	}
 	slog.Info("cve scheduler: bootstrap enqueued", "queued", queued, "already_scanned", len(pkgs)-queued)
@@ -74,11 +74,12 @@ func (n *NightlyScheduler) enqueueAll(ctx context.Context) {
 		if ctx.Err() != nil {
 			return
 		}
-		n.scanner.Enqueue(packageToRequest(pkg))
+		n.scanner.Enqueue(RequestFor(pkg))
 	}
 }
 
-func packageToRequest(pkg *model.Package) ScanRequest {
+// RequestFor builds the scan request for a container package.
+func RequestFor(pkg *model.Package) ScanRequest {
 	primaryTag := ""
 	if len(pkg.ContainerTags) > 0 {
 		primaryTag = pkg.ContainerTags[len(pkg.ContainerTags)-1]
@@ -86,6 +87,7 @@ func packageToRequest(pkg *model.Package) ScanRequest {
 	return ScanRequest{
 		Project:    pkg.Project,
 		Package:    pkg.Name,
+		Image:      pkg.ContainerImage,
 		Tags:       pkg.Tags,
 		PrimaryTag: primaryTag,
 		Targets:    SucceededTargets(pkg.Targets),
