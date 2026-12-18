@@ -378,19 +378,72 @@ func TestSetFreeze_ConflictCarriesMessage(t *testing.T) {
 	}
 }
 
-func TestFreezeInstances_CancelledReadNotCached(t *testing.T) {
-	fx, src := freezeFixture(t)
-	src.set(unitA, InstanceFreeze{"labs", "frozen"})
+// ctxFreeze hands the read's context to the test and answers "unknown" when
+// that context ends first, as the fleet does for an instance that hangs.
+type ctxFreeze struct {
+	state []InstanceFreeze
+	hang  bool
+	calls int
+	err   error // the context's error when the read began
+}
+
+func (f *ctxFreeze) UnitFreeze(ctx context.Context, _ string) []InstanceFreeze {
+	f.calls++
+	f.err = ctx.Err()
+	if f.hang {
+		<-ctx.Done()
+		return []InstanceFreeze{{"opensuse", "unknown"}}
+	}
+	return f.state
+}
+
+// The OBS read does not end with the caller that started it: a page reload
+// must not throw the read away, or a slow OBS is read from scratch forever.
+func TestFreezeInstances_ReadOutlivesCaller(t *testing.T) {
+	fx := newFixture(t)
+	src := &ctxFreeze{state: []InstanceFreeze{{"labs", "frozen"}}}
+	svc := NewService(Options{GitHub: fx.gh, DB: fx.db, Packages: fakeSource{}, Freeze: src, Now: fx.clock.now})
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	fx.svc.freezeInstances(ctx, []string{unitA})
-	fx.svc.freezeInstances(context.Background(), []string{unitA})
-	if n := src.callsOf(unitA); n != 2 {
-		t.Fatalf("reads = %d, want 2 (the cancelled read must not be cached)", n)
+	svc.freezeInstances(ctx, []string{unitA})
+	if src.err != nil {
+		t.Fatalf("the read ran under the caller's cancelled context: %v", src.err)
 	}
-	fx.svc.freezeInstances(context.Background(), []string{unitA})
-	if n := src.callsOf(unitA); n != 2 {
-		t.Fatalf("reads = %d, want 2 (a good read is cached)", n)
+	got, err := svc.freezeInstances(context.Background(), []string{unitA})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if src.calls != 1 {
+		t.Fatalf("reads = %d, want 1 (the read is kept)", src.calls)
+	}
+	if len(got[unitA]) != 1 || got[unitA][0].State != "frozen" {
+		t.Fatalf("got %+v", got[unitA])
+	}
+}
+
+// An instance that hangs costs each unit a bounded wait, and what was read is
+// kept so the next caller does not wait again.
+func TestFreezeInstances_HangingReadIsBoundedAndKept(t *testing.T) {
+	fx := newFixture(t)
+	src := &ctxFreeze{hang: true}
+	svc := NewService(Options{GitHub: fx.gh, DB: fx.db, Packages: fakeSource{}, Freeze: src, Now: fx.clock.now})
+	svc.freezeUnitTimeout = 20 * time.Millisecond
+	done := make(chan map[string][]InstanceFreeze, 1)
+	go func() {
+		got, _ := svc.freezeInstances(context.Background(), []string{unitA})
+		done <- got
+	}()
+	select {
+	case got := <-done:
+		if len(got[unitA]) != 1 || got[unitA][0].State != "unknown" {
+			t.Fatalf("got %+v", got[unitA])
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the read is not bounded")
+	}
+	svc.freezeInstances(context.Background(), []string{unitA})
+	if src.calls != 1 {
+		t.Fatalf("reads = %d, want 1 (the bounded read is kept)", src.calls)
 	}
 }
 

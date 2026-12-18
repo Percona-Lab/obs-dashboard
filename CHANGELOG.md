@@ -16,6 +16,11 @@ new variable or setting belongs under `### Added` or `### Changed`.
 
 ## [Unreleased]
 
+### Fixed
+
+- Requests to an OBS instance reuse the session cookie it sets, so OBS no longer checks the password on every request. On `api.opensuse.org` that check can take around 10 seconds per request, which made calls time out and occasionally answer `401 Unauthorized`. Only the first request after a start, or after the session expires, pays for it now.
+- The freeze state of the release units in the Release tab no longer stays loading when an OBS instance is slow. The read from OBS used to be thrown away when the page that asked for it was reloaded or closed, so the next request started again from scratch. It now runs to the end and is kept, and each unit waits at most 15 seconds: an instance that does not answer in time shows as unknown for that unit.
+
 ## [0.5.1] - 2026-12-16
 
 ### Fixed
