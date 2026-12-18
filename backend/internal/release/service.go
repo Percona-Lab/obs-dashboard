@@ -344,11 +344,12 @@ type Service struct {
 	// freezeRefresh serializes OBS refreshes: a token is held across the OBS
 	// calls (freezeMu is not). A channel, so a wait ends with the caller's
 	// context.
-	freezeRefresh chan struct{}
-	freezeGen     uint64                     // bumped when freezeMeta is dropped
-	freezeMeta    map[string]freezeMetaEntry // unit -> OBS read
-	freezePending map[string]freezeDispatch  // unit -> dispatch GitHub does not list yet
-	freezeRunning map[int64]bool             // runs seen in progress on the previous read
+	freezeRefresh     chan struct{}
+	freezeUnitTimeout time.Duration
+	freezeGen         uint64                     // bumped when freezeMeta is dropped
+	freezeMeta        map[string]freezeMetaEntry // unit -> OBS read
+	freezePending     map[string]freezeDispatch  // unit -> dispatch GitHub does not list yet
+	freezeRunning     map[int64]bool             // runs seen in progress on the previous read
 }
 
 type refreshCall struct {
@@ -384,7 +385,7 @@ func NewService(o Options) *Service {
 		tagPulls:     map[string]tagPull{},
 		releasedTags: map[string]struct{}{},
 
-		freezeRefresh: make(chan struct{}, 1),
+		freezeRefresh: make(chan struct{}, 1), freezeUnitTimeout: freezeUnitTimeout,
 	}
 	if s.now == nil {
 		s.now = time.Now

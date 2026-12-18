@@ -18,6 +18,9 @@ const (
 	freezeMetaTTL = time.Minute
 	// freezeReadConcurrency is how many units are read from OBS at once.
 	freezeReadConcurrency = 4
+	// freezeUnitTimeout bounds the OBS read of one unit: an instance that
+	// does not answer in time is "unknown" there.
+	freezeUnitTimeout = 15 * time.Second
 )
 
 // freezeMetaEntry is one OBS read of a unit.
@@ -292,7 +295,9 @@ func (s *Service) pendingFreezeOf(unit string, runs []Run) (freezeDispatch, bool
 }
 
 // freezeInstances returns the OBS freeze state of each unit, reusing reads
-// younger than freezeMetaTTL. Units are read concurrently.
+// younger than freezeMetaTTL. Units are read concurrently. The read outlives
+// the caller that started it and is kept: a caller that left must not make the
+// next one read a slow OBS from scratch.
 func (s *Service) freezeInstances(ctx context.Context, units []string) (map[string][]InstanceFreeze, error) {
 	out := make(map[string][]InstanceFreeze, len(units))
 	if s.freezeSrc == nil {
@@ -356,7 +361,9 @@ func (s *Service) freezeInstances(ctx context.Context, units []string) (map[stri
 		go func() {
 			defer wg.Done()
 			defer func() { <-sem }()
-			inst := s.freezeSrc.UnitFreeze(ctx, u)
+			uctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), s.freezeUnitTimeout)
+			defer cancel()
+			inst := s.freezeSrc.UnitFreeze(uctx, u)
 			if inst == nil {
 				inst = []InstanceFreeze{}
 			}
@@ -370,8 +377,7 @@ func (s *Service) freezeInstances(ctx context.Context, units []string) (map[stri
 	if s.freezeMeta == nil {
 		s.freezeMeta = map[string]freezeMetaEntry{}
 	}
-	// A read made under a cancelled context may be partial: do not keep it.
-	keep := gen == s.freezeGen && ctx.Err() == nil
+	keep := gen == s.freezeGen
 	for i, u := range missing {
 		out[u] = read[i]
 		if keep {

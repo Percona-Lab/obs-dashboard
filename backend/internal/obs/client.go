@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/http/cookiejar"
 	"net/url"
 	"strings"
 	"sync"
@@ -74,12 +75,16 @@ type Client struct {
 	pubCache map[string]PublishFlags
 }
 
+// NewClient returns a client that keeps the session cookie OBS sets: with it
+// OBS skips checking the password, which on api.opensuse.org takes seconds per
+// request. Basic auth is still sent, so an expired session logs in again.
 func NewClient(base, username, password string) *Client {
+	jar, _ := cookiejar.New(nil) // never fails with nil options
 	return &Client{
 		base:     strings.TrimRight(base, "/"),
 		username: username,
 		password: password,
-		http:     &http.Client{Timeout: 30 * time.Second},
+		http:     &http.Client{Timeout: 30 * time.Second, Jar: jar},
 		metrics:  &obsMetrics{counts: make(map[string]int64), now: time.Now},
 		limiter:  newMinuteLimiter(0),
 		pubCache: make(map[string]PublishFlags),

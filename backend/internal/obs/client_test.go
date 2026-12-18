@@ -782,3 +782,30 @@ func TestPackageBinariesTarballs(t *testing.T) {
 		t.Errorf("deb repo: got %v, want %v", got, want)
 	}
 }
+
+// The session cookie OBS sets is sent back, so OBS does not check the
+// password again on every request.
+func TestClient_KeepsSessionCookie(t *testing.T) {
+	var cookies, basic []bool
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, err := r.Cookie("_session_id")
+		cookies = append(cookies, err == nil)
+		_, _, ok := r.BasicAuth()
+		basic = append(basic, ok)
+		http.SetCookie(w, &http.Cookie{Name: "_session_id", Value: "s1", Path: "/"})
+		w.Write([]byte(`<project/>`))
+	}))
+	defer srv.Close()
+	c := NewClient(srv.URL, "u", "p")
+	for range 2 {
+		if _, err := c.ProjectFreezeState(context.Background(), "p"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if len(cookies) != 2 || cookies[0] || !cookies[1] {
+		t.Fatalf("cookie sent = %v, want [false true]", cookies)
+	}
+	if !basic[0] || !basic[1] {
+		t.Fatalf("basic auth sent = %v, want always", basic)
+	}
+}
