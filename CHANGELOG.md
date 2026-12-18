@@ -16,6 +16,8 @@ new variable or setting belongs under `### Added` or `### Changed`.
 
 ## [Unreleased]
 
+## [0.5.2] - 2026-12-18
+
 ### Fixed
 
 - Requests to an OBS instance reuse the session cookie it sets, so OBS no longer checks the password on every request. On `api.opensuse.org` that check can take around 10 seconds per request, which made calls time out and occasionally answer `401 Unauthorized`. Only the first request after a start, or after the session expires, pays for it now.
